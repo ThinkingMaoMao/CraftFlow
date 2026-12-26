@@ -36,6 +36,20 @@ double CurrencyConverter::toUsd(double amount, const QString& currency) {
     return amount;
 }
 
+double CurrencyConverter::fromUsd(double amountUsd, const QString& currency) {
+    if (!std::isfinite(amountUsd) || amountUsd < 0.0) {
+        throw ValidationException(QStringLiteral("USD 金额必须是大于或等于 0 的有限数字。"));
+    }
+    const QString normalized = normalize(currency);
+    if (normalized == QStringLiteral("CNY")) {
+        return amountUsd * 7.20;
+    }
+    if (normalized == QStringLiteral("EUR")) {
+        return amountUsd / 1.08;
+    }
+    return amountUsd;
+}
+
 void RfqOrder::validate() const {
     if (id.trimmed().isEmpty() || title.trimmed().isEmpty() || buyer.trimmed().isEmpty()) {
         throw ValidationException(QStringLiteral("订单编号、项目名称和采购方不能为空。"));
@@ -77,6 +91,9 @@ void Supplier::validate() const {
     if (onTimeRate < 0.0 || onTimeRate > 1.0) {
         throw ValidationException(QStringLiteral("供应商准时率必须在 0 到 1 之间。"));
     }
+    if (historyOrders < 0 || onTimeOrders < 0 || onTimeOrders > historyOrders) {
+        throw ValidationException(QStringLiteral("历史按时交付订单数必须在 0 到历史已完成订单数之间。"));
+    }
     if (baseUnitPriceUsd < 0.0 || !std::isfinite(baseUnitPriceUsd)) {
         throw ValidationException(QStringLiteral("供应商参考单价无效。"));
     }
@@ -112,6 +129,10 @@ void Quotation::validate() const {
     if (source.trimmed().isEmpty()) {
         throw ValidationException(QStringLiteral("报价必须填写数据来源。"));
     }
+    if ((status == QStringLiteral("已中选") || status == QStringLiteral("未采用")) &&
+        decisionOwner.trimmed().isEmpty()) {
+        throw ValidationException(QStringLiteral("采用或不采用报价时必须记录流程负责人。"));
+    }
 }
 
 void Milestone::validate() const {
@@ -123,6 +144,33 @@ void Milestone::validate() const {
     }
     if (owner.trimmed().isEmpty() || source.trimmed().isEmpty()) {
         throw ValidationException(QStringLiteral("里程碑必须填写负责人和任务来源。"));
+    }
+}
+
+void ProcurementDecision::validate() const {
+    if (id.trimmed().isEmpty() || orderId.trimmed().isEmpty() || supplierId.trimmed().isEmpty()) {
+        throw ValidationException(QStringLiteral("采购决策必须关联项目、供应商和编号。"));
+    }
+    if (processOwner.trimmed().isEmpty()) {
+        throw ValidationException(QStringLiteral("采购决策必须记录内部流程负责人。"));
+    }
+    if (quoteDecision != QStringLiteral("待确认") &&
+        quoteDecision != QStringLiteral("需要报价") &&
+        quoteDecision != QStringLiteral("不报价")) {
+        throw ValidationException(QStringLiteral("未知的供应商报价决策：%1").arg(quoteDecision));
+    }
+    if (!updatedAt.isValid()) {
+        throw ValidationException(QStringLiteral("采购决策更新时间无效。"));
+    }
+}
+
+void TeamActivity::validate() const {
+    if (id.trimmed().isEmpty() || memberName.trimmed().isEmpty() ||
+        actionType.trimmed().isEmpty() || title.trimmed().isEmpty()) {
+        throw ValidationException(QStringLiteral("团队活动必须包含编号、成员、动作类型和标题。"));
+    }
+    if (!activityDate.isValid()) {
+        throw ValidationException(QStringLiteral("团队活动日期无效。"));
     }
 }
 

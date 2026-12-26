@@ -1,1 +1,1 @@
-name,country,category,minQuantity,leadDays,onTimeRate,responseHours,baseUnitPriceUsd,certification,verified,source
+name,country,category,minQuantity,leadDays,historyOrders,onTimeOrders,responseHours,baseUnitPriceUsd,certification,verified,source

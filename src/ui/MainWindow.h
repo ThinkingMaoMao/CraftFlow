@@ -14,6 +14,7 @@ class QLineEdit;
 class QPushButton;
 class QStackedWidget;
 class QTableWidget;
+class QTextBrowser;
 
 namespace craftflow::ui {
 
@@ -44,24 +45,42 @@ private:
     TeamPage* m_teamPage = nullptr;
     DataImportPage* m_importPage = nullptr;
     QComboBox* m_projectCombo = nullptr;
+    QLabel* m_projectContextLabel = nullptr;
+    QPushButton* m_projectSearchButton = nullptr;
+    QPushButton* m_refreshButton = nullptr;
     QString m_activeProjectId;
+    int m_uiFontSize = 13;
 
     QLineEdit* m_orderSearch = nullptr;
     QComboBox* m_orderStatusFilter = nullptr;
     QTableWidget* m_orderTable = nullptr;
+    QTextBrowser* m_inquiryDetail = nullptr;
+    QLabel* m_inquiryDetailTitle = nullptr;
+    QLabel* m_inquiryOwnerLabel = nullptr;
+    QPushButton* m_chooseInquiryOwnerButton = nullptr;
+    QPushButton* m_aiInquiryButton = nullptr;
+    QPushButton* m_confirmInquiryButton = nullptr;
+    QPushButton* m_openProjectButton = nullptr;
 
     QLineEdit* m_supplierSearch = nullptr;
     QTableWidget* m_supplierTable = nullptr;
     QComboBox* m_supplierOrderCombo = nullptr;
     QTableWidget* m_recommendationTable = nullptr;
+    QLabel* m_procurementAnalysis = nullptr;
+    QTextBrowser* m_candidateAnalysis = nullptr;
+    QComboBox* m_candidateOwnerCombo = nullptr;
+    QPushButton* m_requireQuoteButton = nullptr;
+    QPushButton* m_noQuoteButton = nullptr;
+    QString m_selectedCandidateSupplierId;
 
     QComboBox* m_quoteOrderCombo = nullptr;
+    QLabel* m_quoteProjectLabel = nullptr;
     QComboBox* m_predictorCombo = nullptr;
     QTableWidget* m_quoteTable = nullptr;
     QLabel* m_quoteExplanation = nullptr;
     QTableWidget* m_milestoneTable = nullptr;
     QTableWidget* m_deliveryTable = nullptr;
-    QLabel* m_deliverySummary = nullptr;
+    QTextBrowser* m_deliverySummary = nullptr;
     QVector<QuoteAnalysis> m_quoteRows;
 
     StatCard* m_cardOrders = nullptr;
@@ -84,6 +103,7 @@ private:
 
     void buildInterface();
     void applyTheme();
+    void setUiFontSize(int pixelSize);
     void buildMenus();
     QWidget* buildDashboardPage();
     QWidget* buildOrdersPage();
@@ -98,8 +118,11 @@ private:
     void refreshOrderSelectors();
     void refreshDashboard();
     void refreshOrders();
+    void refreshInquiryDetail(const QString& id);
     void refreshSuppliers();
     void refreshRecommendations();
+    void refreshCandidateAnalysis();
+    void decideCandidateQuote(bool requireQuote);
     void refreshQuotes();
     void refreshMilestones();
     void refreshDelivery();
@@ -112,7 +135,11 @@ private:
     QString selectedDeliveryId() const;
 
     void createOrder();
+    QString choosePendingInquiryForAi();
     void confirmSelectedInquiry();
+    void analyzeSelectedInquiryWithAi();
+    void chooseInquiryOwner();
+    void openSelectedProjectDelivery();
     void editSelectedOrder();
     void deleteSelectedOrder();
     void createSupplier();
@@ -123,6 +150,8 @@ private:
     void editSelectedQuote();
     void deleteSelectedQuote();
     void markSelectedQuoteWon();
+    void rejectSelectedQuote();
+    QString chooseProcurementDecisionOwner();
     void createMilestone();
     void editSelectedMilestone();
     void completeSelectedMilestone();
@@ -130,12 +159,14 @@ private:
     void createDeliveryTask();
     void editSelectedDeliveryTask();
     void completeSelectedDeliveryTask();
+    void markSelectedDeliveryTaskIncomplete();
+    void moveSelectedDeliveryTask(int delta);
     void deleteSelectedDeliveryTask();
     void editActiveProjectFromDelivery();
     void completeActiveProject();
-    void reopenActiveProject();
 
     void runBuiltInEvaluation();
+    void runMonthlySimulation();
     void importEvaluationData();
     void runEvaluation(const QString& path);
     void validateStoredData();

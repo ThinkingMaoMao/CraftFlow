@@ -23,6 +23,8 @@ public:
     std::vector<TeamMember> loadTeamMembers() const;
     std::vector<ExpertSession> loadExpertSessions() const;
     std::vector<ExpertChatMessage> loadExpertMessages() const;
+    std::vector<ProcurementDecision> loadProcurementDecisions() const;
+    std::vector<TeamActivity> loadTeamActivities() const;
     std::vector<TrainingRecord> loadTrainingRecords(const QString& path = {}) const;
 
     void saveOrders(const std::vector<RfqOrder>& orders) const;
@@ -32,6 +34,8 @@ public:
     void saveTeamMembers(const std::vector<TeamMember>& members) const;
     void saveExpertSessions(const std::vector<ExpertSession>& sessions) const;
     void saveExpertMessages(const std::vector<ExpertChatMessage>& messages) const;
+    void saveProcurementDecisions(const std::vector<ProcurementDecision>& decisions) const;
+    void saveTeamActivities(const std::vector<TeamActivity>& activities) const;
 
 private:
     QString m_dataDirectory;

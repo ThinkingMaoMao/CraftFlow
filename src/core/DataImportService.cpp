@@ -187,8 +187,8 @@ ImportResult DataImportService::importSuppliers(const QString& path,
     const QStringList headers = rows.front();
     const QStringList required = {
         QStringLiteral("name"), QStringLiteral("country"), QStringLiteral("category"),
-        QStringLiteral("minQuantity"), QStringLiteral("leadDays"), QStringLiteral("onTimeRate"),
-        QStringLiteral("responseHours"), QStringLiteral("baseUnitPriceUsd"),
+        QStringLiteral("minQuantity"), QStringLiteral("leadDays"), QStringLiteral("historyOrders"),
+        QStringLiteral("onTimeOrders"), QStringLiteral("responseHours"), QStringLiteral("baseUnitPriceUsd"),
         QStringLiteral("certification"), QStringLiteral("verified"), QStringLiteral("source")
     };
     for (const QString& name : required) {
@@ -212,7 +212,8 @@ ImportResult DataImportService::importSuppliers(const QString& path,
             }
             bool okMin = false;
             bool okLead = false;
-            bool okRate = false;
+            bool okHistory = false;
+            bool okOnTime = false;
             bool okResponse = false;
             bool okPrice = false;
             Supplier supplier;
@@ -221,13 +222,16 @@ ImportResult DataImportService::importSuppliers(const QString& path,
             supplier.category = field(row, headers, QStringLiteral("category"));
             supplier.minQuantity = field(row, headers, QStringLiteral("minQuantity")).toInt(&okMin);
             supplier.leadDays = field(row, headers, QStringLiteral("leadDays")).toInt(&okLead);
-            supplier.onTimeRate = field(row, headers, QStringLiteral("onTimeRate")).toDouble(&okRate);
+            supplier.historyOrders = field(row, headers, QStringLiteral("historyOrders")).toInt(&okHistory);
+            supplier.onTimeOrders = field(row, headers, QStringLiteral("onTimeOrders")).toInt(&okOnTime);
+            supplier.onTimeRate = supplier.historyOrders > 0
+                ? static_cast<double>(supplier.onTimeOrders) / supplier.historyOrders : 0.75;
             supplier.responseHours = field(row, headers, QStringLiteral("responseHours")).toInt(&okResponse);
             supplier.baseUnitPriceUsd = field(row, headers, QStringLiteral("baseUnitPriceUsd")).toDouble(&okPrice);
             supplier.certification = field(row, headers, QStringLiteral("certification"));
             supplier.verified = field(row, headers, QStringLiteral("verified")) == QStringLiteral("1");
             supplier.source = field(row, headers, QStringLiteral("source"));
-            if (!okMin || !okLead || !okRate || !okResponse || !okPrice) {
+            if (!okMin || !okLead || !okHistory || !okOnTime || !okResponse || !okPrice) {
                 throw ValidationException(QStringLiteral("供应商数字字段格式错误。"));
             }
             supplier.validate();

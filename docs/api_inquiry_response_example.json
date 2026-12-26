@@ -1,0 +1,19 @@
+{
+  "inquiries": [
+    {
+      "source_record_id": "ALI-API-20270101-001",
+      "title": "英国客户应援棒定制询盘",
+      "buyer": "Demo Events Ltd",
+      "country": "英国",
+      "category": "应援棒",
+      "quantity": 1200,
+      "unitBudget": 8.5,
+      "currency": "USD",
+      "targetDate": "2027-02-20",
+      "customization": "透明灯罩、蓝白灯效、私模手柄、定制挂绳",
+      "complexity": 4,
+      "owner": "王若枫",
+      "notes": "需提供 CE、RoHS、EN71 和原创素材授权"
+    }
+  ]
+}

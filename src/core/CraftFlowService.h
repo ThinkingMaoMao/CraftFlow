@@ -7,6 +7,7 @@
 #include <QString>
 
 #include <vector>
+#include <optional>
 
 namespace craftflow {
 
@@ -25,6 +26,8 @@ public:
     const std::vector<TeamMember>& teamMembers() const;
     const std::vector<ExpertSession>& expertSessions() const;
     const std::vector<ExpertChatMessage>& expertMessages() const;
+    const std::vector<ProcurementDecision>& procurementDecisions() const;
+    const std::vector<TeamActivity>& teamActivities() const;
     QString dataDirectory() const;
     std::vector<TrainingRecord> loadTrainingRecords(const QString& path = {}) const;
 
@@ -40,10 +43,12 @@ public:
     QString addQuote(Quotation quote);
     void updateQuote(Quotation quote);
     void removeQuote(const QString& id);
-    void markQuoteWon(const QString& quoteId);
+    void markQuoteWon(const QString& quoteId, const QString& decisionOwner);
+    void rejectQuote(const QString& quoteId, const QString& decisionOwner);
     QString addMilestone(Milestone milestone);
     void updateMilestone(Milestone milestone);
     void removeMilestone(const QString& id);
+    void moveMilestone(const QString& id, int delta);
     QString addTeamMember(TeamMember member);
     void updateTeamMember(TeamMember member);
     void removeTeamMember(const QString& id);
@@ -53,6 +58,11 @@ public:
     void removeExpertSession(const QString& id);
     QString addExpertMessage(ExpertChatMessage message);
     std::vector<ExpertChatMessage> messagesForSession(const QString& sessionId) const;
+    void decideSupplierQuote(const QString& orderId, const QString& supplierId,
+                             const QString& processOwner, const QString& quoteDecision);
+    std::optional<ProcurementDecision> procurementDecisionFor(const QString& orderId,
+                                                              const QString& supplierId) const;
+    QString addTeamActivity(TeamActivity activity);
 
     std::vector<SupplierRecommendation> recommendSuppliers(const RfqOrder& order) const;
     std::vector<QuoteAnalysis> analyzeQuotes(const QString& orderId,
@@ -70,6 +80,8 @@ private:
     std::vector<TeamMember> m_teamMembers;
     std::vector<ExpertSession> m_expertSessions;
     std::vector<ExpertChatMessage> m_expertMessages;
+    std::vector<ProcurementDecision> m_procurementDecisions;
+    std::vector<TeamActivity> m_teamActivities;
 
     static QString newId(const QString& prefix);
     static bool sameCategory(const QString& left, const QString& right);

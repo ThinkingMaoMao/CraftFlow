@@ -1,8 +1,10 @@
 #include "core/AiModels.h"
 #include "core/CraftFlowService.h"
 #include "core/DataImportService.h"
+#include "core/ApiInquiryService.h"
 #include "core/ExpertTeam.h"
 #include "infra/FileRepository.h"
+#include "infra/AccountService.h"
 
 #include <QDate>
 #include <QTemporaryDir>
@@ -88,6 +90,29 @@ int main() {
 
         QTemporaryDir directory;
         expect(directory.isValid(), "Temporary directory must be available");
+        AccountService accounts(directory.filePath(QStringLiteral("accounts.csv")));
+        expect(accounts.accountCount() == 1, "Default account must be created");
+        expect(accounts.authenticate(QStringLiteral("C++"), QStringLiteral("C++")),
+               "Default C++ team account must authenticate");
+        expect(accounts.usernameExists(QStringLiteral("C++")) &&
+                   !accounts.usernameExists(QStringLiteral("missing")),
+               "Username existence check must distinguish existing and missing accounts");
+        expect(!accounts.authenticate(QStringLiteral("C++"), QStringLiteral("bad")),
+               "Wrong password must be rejected");
+        accounts.registerAccount(QStringLiteral("team2"), QStringLiteral("pass2"));
+        expect(accounts.authenticate(QStringLiteral("team2"), QStringLiteral("pass2")),
+               "Registered team account must authenticate");
+        expectThrows<ValidationException>(
+            [&accounts]() { accounts.registerAccount(QStringLiteral("123456789"), QStringLiteral("x")); },
+            "Username longer than 8 characters must be rejected");
+        for (int index = 3; index <= 10; ++index) {
+            accounts.registerAccount(QStringLiteral("u%1").arg(index), QStringLiteral("p%1").arg(index));
+        }
+        expect(accounts.accountCount() == 10, "Team account capacity must be 10");
+        expectThrows<ValidationException>(
+            [&accounts]() { accounts.registerAccount(QStringLiteral("u11"), QStringLiteral("p11")); },
+            "More than 10 team accounts must be rejected");
+
         FileRepository repository(directory.filePath(QStringLiteral("runtime")));
         CraftFlowService service(std::move(repository));
         service.load();
@@ -196,6 +221,15 @@ int main() {
         const EvaluationReport report = DatasetEvaluator::evaluate(records, evaluationModel);
         expect(report.testCount > 0 && report.recordCount == 30, "Evaluation split is invalid");
         expect(evaluationModel.isReady(), "Evaluated model must remain trained");
+
+        const int beforeApiSimulation = static_cast<int>(reloaded.orders().size());
+        const ApiSyncResult apiResult = ApiInquiryService::simulateInquiry(reloaded);
+        expect(apiResult.imported.importedRows == 1 &&
+                   reloaded.orders().size() == beforeApiSimulation + 1,
+               "Simulated realtime API inquiry was not imported");
+        expect(reloaded.orders().back().source.contains(QStringLiteral("API连接")) &&
+                   reloaded.orders().back().status == QStringLiteral("待确认询盘"),
+               "API inquiry must enter pending inquiry with source label");
 
         std::cout << "All CraftFlow core tests passed.\n";
         return 0;

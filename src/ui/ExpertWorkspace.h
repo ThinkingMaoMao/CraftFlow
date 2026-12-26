@@ -18,10 +18,12 @@ namespace craftflow::ui {
 class ExpertWorkspace final : public QWidget {
 public:
     explicit ExpertWorkspace(CraftFlowService& service,
-                             std::function<void()> createProjectCallback = {},
+                             std::function<QString()> createProjectCallback = {},
                              std::function<void()> changedCallback = {},
+                             std::function<void()> returnToInboxCallback = {},
                              QWidget* parent = nullptr);
     void setActiveProject(const QString& projectId);
+    void analyzeInquiry(const QString& projectId);
     void reload();
 
 private:
@@ -29,8 +31,9 @@ private:
     ExpertTeamEngine m_engine;
     QString m_activeSessionId;
     QString m_activeProjectId;
-    std::function<void()> m_createProjectCallback;
+    std::function<QString()> m_createProjectCallback;
     std::function<void()> m_changedCallback;
+    std::function<void()> m_returnToInboxCallback;
     bool m_loadingSession = false;
 
     QTreeWidget* m_sessionTree = nullptr;

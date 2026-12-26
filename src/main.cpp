@@ -1,4 +1,6 @@
 #include "infra/FileRepository.h"
+#include "infra/AccountService.h"
+#include "ui/LoginDialog.h"
 #include "ui/MainWindow.h"
 
 #include <QApplication>
@@ -27,6 +29,11 @@ int main(int argc, char* argv[]) {
             if (!searchDirectory.cdUp()) {
                 break;
             }
+        }
+        craftflow::AccountService accounts(dataRoot.filePath(QStringLiteral("runtime/accounts.csv")));
+        craftflow::ui::LoginDialog login(accounts);
+        if (login.exec() != QDialog::Accepted) {
+            return 0;
         }
         craftflow::FileRepository repository(dataRoot.filePath(QStringLiteral("runtime")),
                                              dataRoot.filePath(QStringLiteral("seed")));

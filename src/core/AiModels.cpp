@@ -48,7 +48,9 @@ RiskResult RuleRiskPredictor::predict(const RfqOrder& order,
     const int leadGap = quote.leadDays - availableDays;
     double probability = 0.16 + 0.055 * std::max(0, leadGap);
     probability += 0.055 * (order.complexity - 1);
-    probability += std::max(0.0, (0.92 - supplier.onTimeRate) * 1.8);
+    const double effectiveOnTimeRate = supplier.historyOrders > 0
+        ? supplier.onTimeRate : 0.75;
+    probability += std::max(0.0, (0.92 - effectiveOnTimeRate) * 1.8);
     if (quote.minQuantity > order.quantity) {
         probability += 0.12;
     }
@@ -68,7 +70,9 @@ RiskResult RuleRiskPredictor::predict(const RfqOrder& order,
     if (order.complexity >= 4) {
         result.reasons << QStringLiteral("定制复杂度为 %1/5，生产波动较高").arg(order.complexity);
     }
-    if (supplier.onTimeRate < 0.90) {
+    if (supplier.historyOrders == 0) {
+        result.reasons << QStringLiteral("新供应商暂无历史履约记录，按中性值估算");
+    } else if (supplier.onTimeRate < 0.90) {
         result.reasons << QStringLiteral("历史准时率为 %1%").arg(supplier.onTimeRate * 100.0, 0, 'f', 1);
     }
     if (result.reasons.isEmpty()) {
@@ -106,7 +110,7 @@ TrainingRecord NaiveBayesRiskPredictor::toRecord(const RfqOrder& order,
         : 0.0;
     return recordFromParts(quote.leadDays - availableDays,
                            order.complexity,
-                           supplier.onTimeRate,
+                           supplier.historyOrders > 0 ? supplier.onTimeRate : 0.75,
                            ratio);
 }
 
@@ -172,7 +176,9 @@ RiskResult NaiveBayesRiskPredictor::predict(const RfqOrder& order,
             ? QStringLiteral("统计模型建议持续关注排产，并提前确认关键里程碑。")
             : QStringLiteral("统计模型认为当前组合的履约风险较低。");
     result.reasons << QStringLiteral("交期缺口 %1 天").arg(record.leadGapDays);
-    result.reasons << QStringLiteral("历史准时率 %1%").arg(supplier.onTimeRate * 100.0, 0, 'f', 1);
+    result.reasons << (supplier.historyOrders > 0
+        ? QStringLiteral("历史准时率 %1%").arg(supplier.onTimeRate * 100.0, 0, 'f', 1)
+        : QStringLiteral("暂无历史履约记录，按中性值估算"));
     result.reasons << QStringLiteral("定制复杂度 %1/5").arg(order.complexity);
     result.reasons << QStringLiteral("数量/起订量比例 %1").arg(record.quantityMoqRatio, 0, 'f', 2);
     return result;

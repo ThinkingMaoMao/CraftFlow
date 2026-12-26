@@ -30,6 +30,8 @@ void CraftFlowService::load() {
     }
     m_expertSessions = m_repository.loadExpertSessions();
     m_expertMessages = m_repository.loadExpertMessages();
+    m_procurementDecisions = m_repository.loadProcurementDecisions();
+    m_teamActivities = m_repository.loadTeamActivities();
     if (m_expertSessions.empty() && !m_orders.empty()) {
         ExpertSession session;
         session.id = QStringLiteral("SES-LOCAL-001");
@@ -53,6 +55,8 @@ void CraftFlowService::saveAll() const {
     m_repository.saveTeamMembers(m_teamMembers);
     m_repository.saveExpertSessions(m_expertSessions);
     m_repository.saveExpertMessages(m_expertMessages);
+    m_repository.saveProcurementDecisions(m_procurementDecisions);
+    m_repository.saveTeamActivities(m_teamActivities);
 }
 
 void CraftFlowService::validateData() const {
@@ -64,6 +68,8 @@ void CraftFlowService::validateData() const {
     QSet<QString> memberNames;
     QSet<QString> sessionIds;
     QSet<QString> messageIds;
+    QSet<QString> decisionIds;
+    QSet<QString> activityIds;
     for (const RfqOrder& order : m_orders) {
         if (orderIds.contains(order.id)) {
             throw ImportException(QStringLiteral("订单编号重复：%1").arg(order.id));
@@ -154,6 +160,29 @@ void CraftFlowService::validateData() const {
         messageIds.insert(message.id);
         message.validate();
     }
+    for (const ProcurementDecision& decision : m_procurementDecisions) {
+        if (decisionIds.contains(decision.id)) {
+            throw ImportException(QStringLiteral("采购决策编号重复：%1").arg(decision.id));
+        }
+        if (!orderIds.contains(decision.orderId) || !supplierIds.contains(decision.supplierId) ||
+            !memberNames.contains(decision.processOwner)) {
+            throw ImportException(QStringLiteral("采购决策 %1 的项目、供应商或内部负责人引用无效。")
+                                      .arg(decision.id));
+        }
+        decisionIds.insert(decision.id);
+        decision.validate();
+    }
+    for (const TeamActivity& activity : m_teamActivities) {
+        if (activityIds.contains(activity.id)) {
+            throw ImportException(QStringLiteral("团队活动编号重复：%1").arg(activity.id));
+        }
+        if (!memberNames.contains(activity.memberName)) {
+            throw ImportException(QStringLiteral("团队活动 %1 的成员“%2”不是内部团队成员。")
+                                      .arg(activity.id, activity.memberName));
+        }
+        activityIds.insert(activity.id);
+        activity.validate();
+    }
 }
 
 const std::vector<RfqOrder>& CraftFlowService::orders() const { return m_orders; }
@@ -163,6 +192,12 @@ const std::vector<Milestone>& CraftFlowService::milestones() const { return m_mi
 const std::vector<TeamMember>& CraftFlowService::teamMembers() const { return m_teamMembers; }
 const std::vector<ExpertSession>& CraftFlowService::expertSessions() const { return m_expertSessions; }
 const std::vector<ExpertChatMessage>& CraftFlowService::expertMessages() const { return m_expertMessages; }
+const std::vector<ProcurementDecision>& CraftFlowService::procurementDecisions() const {
+    return m_procurementDecisions;
+}
+const std::vector<TeamActivity>& CraftFlowService::teamActivities() const {
+    return m_teamActivities;
+}
 QString CraftFlowService::dataDirectory() const { return m_repository.dataDirectory(); }
 
 std::vector<TrainingRecord> CraftFlowService::loadTrainingRecords(const QString& path) const {
@@ -328,13 +363,22 @@ void CraftFlowService::removeQuote(const QString& id) {
     m_repository.saveQuotes(m_quotes);
 }
 
-void CraftFlowService::markQuoteWon(const QString& quoteId) {
+void CraftFlowService::markQuoteWon(const QString& quoteId, const QString& decisionOwner) {
+    const bool ownerIsMember = std::any_of(
+        m_teamMembers.cbegin(), m_teamMembers.cend(),
+        [&decisionOwner](const TeamMember& member) {
+            return member.active && member.name == decisionOwner;
+        });
+    if (!ownerIsMember) {
+        throw ValidationException(QStringLiteral("采购决策负责人必须是启用的内部团队成员。"));
+    }
     auto selected = std::find_if(m_quotes.begin(), m_quotes.end(),
                                  [&quoteId](const Quotation& item) { return item.id == quoteId; });
     if (selected == m_quotes.end()) {
         throw ValidationException(QStringLiteral("要确认的报价不存在：%1").arg(quoteId));
     }
     selected->status = QStringLiteral("已中选");
+    selected->decisionOwner = decisionOwner;
     for (Quotation& quote : m_quotes) {
         if (quote.orderId == selected->orderId && quote.id != selected->id &&
             (quote.status == QStringLiteral("已提交") || quote.status == QStringLiteral("已中选"))) {
@@ -348,6 +392,25 @@ void CraftFlowService::markQuoteWon(const QString& quoteId) {
         }
     }
     saveAll();
+}
+
+void CraftFlowService::rejectQuote(const QString& quoteId, const QString& decisionOwner) {
+    const bool ownerIsMember = std::any_of(
+        m_teamMembers.cbegin(), m_teamMembers.cend(),
+        [&decisionOwner](const TeamMember& member) {
+            return member.active && member.name == decisionOwner;
+        });
+    if (!ownerIsMember) {
+        throw ValidationException(QStringLiteral("采购决策负责人必须是启用的内部团队成员。"));
+    }
+    auto quote = std::find_if(m_quotes.begin(), m_quotes.end(),
+                              [&quoteId](const Quotation& item) { return item.id == quoteId; });
+    if (quote == m_quotes.end()) {
+        throw ValidationException(QStringLiteral("要处理的报价不存在：%1").arg(quoteId));
+    }
+    quote->status = QStringLiteral("未采用");
+    quote->decisionOwner = decisionOwner;
+    m_repository.saveQuotes(m_quotes);
 }
 
 QString CraftFlowService::addMilestone(Milestone milestone) {
@@ -384,6 +447,41 @@ void CraftFlowService::removeMilestone(const QString& id) {
     if (m_milestones.size() == oldSize) {
         throw ValidationException(QStringLiteral("要删除的里程碑不存在：%1").arg(id));
     }
+    m_repository.saveMilestones(m_milestones);
+}
+
+void CraftFlowService::moveMilestone(const QString& id, int delta) {
+    if (delta != -1 && delta != 1) {
+        throw ValidationException(QStringLiteral("任务移动方向无效。"));
+    }
+    const auto current = std::find_if(
+        m_milestones.begin(), m_milestones.end(),
+        [&id](const Milestone& item) { return item.id == id; });
+    if (current == m_milestones.end()) {
+        throw ValidationException(QStringLiteral("要移动的任务不存在：%1").arg(id));
+    }
+    const QString projectId = current->orderId;
+    int otherIndex = -1;
+    if (delta < 0) {
+        for (int index = static_cast<int>(current - m_milestones.begin()) - 1; index >= 0; --index) {
+            if (m_milestones.at(index).orderId == projectId) {
+                otherIndex = index;
+                break;
+            }
+        }
+    } else {
+        for (int index = static_cast<int>(current - m_milestones.begin()) + 1;
+             index < static_cast<int>(m_milestones.size()); ++index) {
+            if (m_milestones.at(index).orderId == projectId) {
+                otherIndex = index;
+                break;
+            }
+        }
+    }
+    if (otherIndex < 0) {
+        throw ValidationException(QStringLiteral("任务已经位于当前项目的边界，不能再移动。"));
+    }
+    std::iter_swap(current, m_milestones.begin() + otherIndex);
     m_repository.saveMilestones(m_milestones);
 }
 
@@ -530,6 +628,69 @@ std::vector<ExpertChatMessage> CraftFlowService::messagesForSession(const QStrin
     return result;
 }
 
+void CraftFlowService::decideSupplierQuote(const QString& orderId, const QString& supplierId,
+                                           const QString& processOwner, const QString& quoteDecision) {
+    requireOrder(orderId);
+    requireSupplier(supplierId);
+    const bool ownerIsMember = std::any_of(
+        m_teamMembers.cbegin(), m_teamMembers.cend(),
+        [&processOwner](const TeamMember& member) {
+            return member.active && member.name == processOwner;
+        });
+    if (!ownerIsMember) {
+        throw ValidationException(QStringLiteral("流程负责人必须是启用的内部团队成员。"));
+    }
+    auto existing = std::find_if(
+        m_procurementDecisions.begin(), m_procurementDecisions.end(),
+        [&orderId, &supplierId](const ProcurementDecision& item) {
+            return item.orderId == orderId && item.supplierId == supplierId;
+        });
+    if (existing == m_procurementDecisions.end()) {
+        ProcurementDecision item;
+        item.id = newId(QStringLiteral("PDE"));
+        item.orderId = orderId;
+        item.supplierId = supplierId;
+        item.processOwner = processOwner;
+        item.quoteDecision = quoteDecision;
+        item.updatedAt = QDateTime::currentDateTime();
+        item.validate();
+        m_procurementDecisions.push_back(item);
+    } else {
+        existing->processOwner = processOwner;
+        existing->quoteDecision = quoteDecision;
+        existing->updatedAt = QDateTime::currentDateTime();
+        existing->validate();
+    }
+    m_repository.saveProcurementDecisions(m_procurementDecisions);
+}
+
+std::optional<ProcurementDecision> CraftFlowService::procurementDecisionFor(
+    const QString& orderId, const QString& supplierId) const {
+    const auto it = std::find_if(
+        m_procurementDecisions.cbegin(), m_procurementDecisions.cend(),
+        [&orderId, &supplierId](const ProcurementDecision& item) {
+            return item.orderId == orderId && item.supplierId == supplierId;
+        });
+    return it == m_procurementDecisions.cend()
+        ? std::nullopt : std::optional<ProcurementDecision>(*it);
+}
+
+QString CraftFlowService::addTeamActivity(TeamActivity activity) {
+    if (activity.id.trimmed().isEmpty()) {
+        activity.id = newId(QStringLiteral("ACT"));
+    }
+    const bool memberExists = std::any_of(
+        m_teamMembers.cbegin(), m_teamMembers.cend(),
+        [&activity](const TeamMember& member) { return member.name == activity.memberName; });
+    if (!memberExists) {
+        throw ValidationException(QStringLiteral("团队活动成员不是内部团队成员：%1").arg(activity.memberName));
+    }
+    activity.validate();
+    m_teamActivities.push_back(activity);
+    m_repository.saveTeamActivities(m_teamActivities);
+    return activity.id;
+}
+
 bool CraftFlowService::sameCategory(const QString& left, const QString& right) {
     return left.trimmed().compare(right.trimmed(), Qt::CaseInsensitive) == 0 ||
            left.contains(right, Qt::CaseInsensitive) ||
@@ -546,7 +707,9 @@ double CraftFlowService::scoreSupplier(const RfqOrder& order, const Supplier& su
     } else if (order.quantity >= supplier.minQuantity * 0.75) {
         score += 10.0;
     }
-    score += supplier.onTimeRate * 25.0;
+    const double effectiveOnTimeRate = supplier.historyOrders > 0
+        ? supplier.onTimeRate : 0.75;
+    score += effectiveOnTimeRate * 25.0;
     const int availableDays = std::max(0, static_cast<int>(QDate::currentDate().daysTo(order.targetDate)));
     if (supplier.leadDays <= availableDays) {
         score += 13.0;
@@ -574,7 +737,9 @@ QStringList CraftFlowService::supplierReasons(const RfqOrder& order, const Suppl
     } else {
         reasons << QStringLiteral("数量低于起订量，需要协商");
     }
-    if (supplier.onTimeRate >= 0.93) {
+    if (supplier.historyOrders == 0) {
+        reasons << QStringLiteral("暂无历史履约记录，按中性值计算");
+    } else if (supplier.onTimeRate >= 0.93) {
         reasons << QStringLiteral("历史履约稳定");
     } else if (supplier.onTimeRate < 0.85) {
         reasons << QStringLiteral("历史延期率偏高");

@@ -43,6 +43,7 @@ public:
 
 struct CurrencyConverter {
     static double toUsd(double amount, const QString& currency);
+    static double fromUsd(double amountUsd, const QString& currency);
     static QString normalize(const QString& currency);
 };
 
@@ -63,6 +64,8 @@ struct RfqOrder {
     QString owner = QStringLiteral("待分配");
     QString source = QStringLiteral("用户录入");
     QString sourceRecordId;
+    QString aiAssessment;
+    QString aiAssessmentReason;
     QString notes;
 
     void validate() const;
@@ -75,6 +78,8 @@ struct Supplier {
     QString category;
     int minQuantity = 0;
     int leadDays = 0;
+    int historyOrders = 0;
+    int onTimeOrders = 0;
     double onTimeRate = 0.0;
     int responseHours = 0;
     double baseUnitPriceUsd = 0.0;
@@ -97,6 +102,7 @@ struct Quotation {
     QDate validUntil;
     QString status = QStringLiteral("已提交");
     QString source = QStringLiteral("用户录入");
+    QString decisionOwner;
 
     double totalUsd(int orderQuantity) const;
     void validate() const;
@@ -111,6 +117,31 @@ struct Milestone {
     QString owner;
     QString source = QStringLiteral("人工创建");
     QString partner;
+
+    void validate() const;
+};
+
+struct ProcurementDecision {
+    QString id;
+    QString orderId;
+    QString supplierId;
+    QString processOwner;
+    QString quoteDecision = QStringLiteral("待确认");
+    QDateTime updatedAt;
+
+    void validate() const;
+};
+
+struct TeamActivity {
+    QString id;
+    QDate activityDate;
+    QString memberName;
+    QString projectId;
+    QString projectTitle;
+    QString actionType;
+    QString title;
+    QString detail;
+    QString result;
 
     void validate() const;
 };

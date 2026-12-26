@@ -7,10 +7,13 @@
 #include <functional>
 
 class QComboBox;
+class QCheckBox;
 class QLabel;
+class QLineEdit;
 class QPushButton;
 class QTableWidget;
 class QTextBrowser;
+class QTimer;
 
 namespace craftflow::ui {
 
@@ -48,9 +51,16 @@ private:
     QComboBox* m_sourceCombo = nullptr;
     QLabel* m_templateHint = nullptr;
     QTextBrowser* m_result = nullptr;
+    QLineEdit* m_apiUrl = nullptr;
+    QLineEdit* m_apiToken = nullptr;
+    QCheckBox* m_apiAutoSync = nullptr;
+    QLabel* m_apiStatus = nullptr;
+    QTimer* m_apiTimer = nullptr;
+    bool m_apiSyncing = false;
 
     void updateTemplateHint();
     void chooseAndImport();
+    void syncApi(bool silent);
 };
 
 } // namespace craftflow::ui

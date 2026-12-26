@@ -1,5 +1,6 @@
 #include "ui/MainWindow.h"
 
+#include "core/SimulationService.h"
 #include "ui/Components.h"
 #include "ui/ExpertWorkspace.h"
 #include "ui/ManagementPages.h"
@@ -23,9 +24,11 @@
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -33,6 +36,7 @@
 #include <QPixmap>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSet>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QSplitter>
@@ -40,6 +44,7 @@
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QTextEdit>
+#include <QTextBrowser>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -51,9 +56,9 @@
 namespace craftflow::ui {
 namespace {
 
-QString pageStyles() {
+QString pageStyles(int baseFontSize) {
     return QStringLiteral(R"QSS(
-        * { font-family: "Microsoft YaHei UI", "Segoe UI"; font-size: 13px; color: #1c2d48; }
+        * { font-family: "Microsoft YaHei UI", "Segoe UI"; font-size: %1px; color: #1c2d48; }
         QMainWindow, QWidget#root { background: #f3f6fb; }
         QFrame#sidebar { background: #0d1b31; border: none; }
         QLabel#brand { color: #ffffff; font-size: 21px; font-weight: 800; letter-spacing: 1px; }
@@ -133,7 +138,7 @@ QString pageStyles() {
         QMenu { background: #ffffff; border: 1px solid #dce5ef; padding: 6px; }
         QMenu::item { padding: 8px 28px 8px 12px; border-radius: 5px; }
         QMenu::item:selected { background: #edf3fb; }
-    )QSS");
+    )QSS").arg(baseFontSize);
 }
 
 QFrame* makeCard(QWidget* parent = nullptr) {
@@ -286,7 +291,21 @@ std::optional<RfqOrder> orderDialog(QWidget* parent, const RfqOrder* existing,
     complexity->setRange(1, 5);
     complexity->setValue(existing ? existing->complexity : 3);
     complexity->setSuffix(QStringLiteral(" / 5"));
-    complexity->setToolTip(QStringLiteral("1=现货改标，2=简单印刷，3=常规定制，4=私模或多工艺，5=复杂电子/多配件联动"));
+    auto* complexityHint = new QLabel(QStringLiteral(
+        "1 现货改标 · 2 简单印刷包装 · 3 常规定制 · 4 私模或多工艺 · 5 复杂电子/多部件联动"));
+    complexityHint->setWordWrap(true);
+    complexityHint->setStyleSheet(QStringLiteral("color:#6f829c;"));
+    QObject::connect(complexity, QOverload<int>::of(&QSpinBox::valueChanged),
+                     &dialog, [complexityHint](int value) {
+                static const QStringList meanings = {
+                    QStringLiteral("1 级：现货贴标或改包装，基本不改变产品结构"),
+                    QStringLiteral("2 级：简单印刷、换色或标准包装定制"),
+                    QStringLiteral("3 级：常规定制，需要打样并控制多个规格"),
+                    QStringLiteral("4 级：私模、多工艺或多配件组合，需要较长时间验证"),
+                    QStringLiteral("5 级：复杂电子、多部件联动或高合规要求，延期风险最高")
+                };
+                complexityHint->setText(meanings.at(std::clamp(value - 1, 0, 4)));
+            });
     auto* customization = new QTextEdit;
     customization->setAcceptRichText(false);
     customization->setMinimumHeight(75);
@@ -321,6 +340,7 @@ std::optional<RfqOrder> orderDialog(QWidget* parent, const RfqOrder* existing,
     form->addRow(QStringLiteral("预算币种"), currency);
     form->addRow(QStringLiteral("目标交期"), target);
     form->addRow(QStringLiteral("工艺与交付难度"), complexity);
+    form->addRow(QString(), complexityHint);
     form->addRow(QStringLiteral("产品与定制规格"), customization);
     form->addRow(QStringLiteral("订单状态"), status);
     form->addRow(QStringLiteral("项目负责人"), owner);
@@ -366,7 +386,7 @@ std::optional<Supplier> supplierDialog(QWidget* parent, const Supplier* existing
     auto* form = new QFormLayout;
     form->setSpacing(11);
     auto* name = new QLineEdit(existing ? existing->name : QString());
-    auto* country = new QLineEdit(existing ? existing->country : QStringLiteral("China"));
+    auto* country = new QLineEdit(existing ? existing->country : QStringLiteral("中国"));
     auto* category = new QComboBox;
     category->setEditable(true);
     category->addItems({QStringLiteral("应援棒"), QStringLiteral("照片小卡"),
@@ -380,11 +400,30 @@ std::optional<Supplier> supplierDialog(QWidget* parent, const Supplier* existing
     leadDays->setRange(1, 3650);
     leadDays->setValue(existing ? existing->leadDays : 20);
     leadDays->setSuffix(QStringLiteral(" 天"));
-    auto* onTime = new QDoubleSpinBox;
-    onTime->setRange(0.0, 100.0);
-    onTime->setDecimals(1);
-    onTime->setSuffix(QStringLiteral(" %"));
-    onTime->setValue(existing ? existing->onTimeRate * 100.0 : 92.0);
+    auto* historyOrders = new QSpinBox;
+    historyOrders->setRange(0, 1000000);
+    historyOrders->setValue(existing ? existing->historyOrders : 0);
+    auto* onTimeOrders = new QSpinBox;
+    onTimeOrders->setRange(0, existing ? existing->historyOrders : 0);
+    onTimeOrders->setValue(existing ? existing->onTimeOrders : 0);
+    auto* onTimeDisplay = new QLabel;
+    auto updateRate = [=]() {
+        onTimeOrders->setMaximum(historyOrders->value());
+        if (historyOrders->value() == 0) {
+            onTimeOrders->setValue(0);
+            onTimeDisplay->setText(QStringLiteral("暂无历史记录（匹配时按中性值处理）"));
+        } else {
+            const double rate = static_cast<double>(onTimeOrders->value()) / historyOrders->value();
+            onTimeDisplay->setText(QStringLiteral("%1%（%2 / %3）")
+                                       .arg(rate * 100.0, 0, 'f', 1)
+                                       .arg(onTimeOrders->value()).arg(historyOrders->value()));
+        }
+    };
+    QObject::connect(historyOrders, QOverload<int>::of(&QSpinBox::valueChanged),
+                     &dialog, [=](int) { updateRate(); });
+    QObject::connect(onTimeOrders, QOverload<int>::of(&QSpinBox::valueChanged),
+                     &dialog, [=](int) { updateRate(); });
+    updateRate();
     auto* response = new QSpinBox;
     response->setRange(1, 1000);
     response->setValue(existing ? existing->responseHours : 12);
@@ -396,15 +435,17 @@ std::optional<Supplier> supplierDialog(QWidget* parent, const Supplier* existing
     price->setValue(existing ? existing->baseUnitPriceUsd : 5.0);
     auto* certification = new QLineEdit(existing ? existing->certification : QString());
     auto* verified = new QCheckBox(QStringLiteral("已完成平台资质核验"));
-    verified->setChecked(existing ? existing->verified : true);
+    verified->setChecked(existing ? existing->verified : false);
     form->addRow(QStringLiteral("供应商名称"), name);
     form->addRow(QStringLiteral("所在国家"), country);
     form->addRow(QStringLiteral("能力标签"), category);
     form->addRow(QStringLiteral("最小起订量"), minQty);
     form->addRow(QStringLiteral("常规交期"), leadDays);
-    form->addRow(QStringLiteral("历史准时率"), onTime);
+    form->addRow(QStringLiteral("历史已完成订单数（0=暂无记录）"), historyOrders);
+    form->addRow(QStringLiteral("其中历史按时交付订单数"), onTimeOrders);
+    form->addRow(QStringLiteral("自动计算历史准时交付率"), onTimeDisplay);
     form->addRow(QStringLiteral("平均响应时间"), response);
-    form->addRow(QStringLiteral("参考单价"), price);
+    form->addRow(QStringLiteral("参考单价（USD，仅初估）"), price);
     form->addRow(QStringLiteral("认证/资质"), certification);
     form->addRow(QString(), verified);
     root->addLayout(form);
@@ -426,7 +467,10 @@ std::optional<Supplier> supplierDialog(QWidget* parent, const Supplier* existing
     supplier.category = category->currentText();
     supplier.minQuantity = minQty->value();
     supplier.leadDays = leadDays->value();
-    supplier.onTimeRate = onTime->value() / 100.0;
+    supplier.historyOrders = historyOrders->value();
+    supplier.onTimeOrders = historyOrders->value() > 0 ? onTimeOrders->value() : 0;
+    supplier.onTimeRate = supplier.historyOrders > 0
+        ? static_cast<double>(supplier.onTimeOrders) / supplier.historyOrders : 0.75;
     supplier.responseHours = response->value();
     supplier.baseUnitPriceUsd = price->value();
     supplier.certification = certification->text();
@@ -450,7 +494,15 @@ MainWindow::MainWindow(FileRepository repository, QWidget* parent)
 }
 
 void MainWindow::applyTheme() {
-    setStyleSheet(pageStyles());
+    setStyleSheet(pageStyles(m_uiFontSize));
+}
+
+void MainWindow::setUiFontSize(int pixelSize) {
+    m_uiFontSize = std::clamp(pixelSize, 11, 18);
+    QFont applicationFont = QApplication::font();
+    applicationFont.setPixelSize(m_uiFontSize);
+    QApplication::setFont(applicationFont);
+    applyTheme();
 }
 
 void MainWindow::buildMenus() {
@@ -462,6 +514,13 @@ void MainWindow::buildMenus() {
     fileMenu->addAction(QStringLiteral("打开数据目录"), this, [this]() { openStorageDirectory(); });
     fileMenu->addSeparator();
     fileMenu->addAction(QStringLiteral("退出"), QKeySequence::Quit, this, &QWidget::close);
+
+    QMenu* viewMenu = menuBar()->addMenu(QStringLiteral("视图(&V)"));
+    QMenu* fontSizeMenu = viewMenu->addMenu(QStringLiteral("字体大小"));
+    fontSizeMenu->addAction(QStringLiteral("小（11）"), this, [this]() { setUiFontSize(11); });
+    fontSizeMenu->addAction(QStringLiteral("标准（13）"), this, [this]() { setUiFontSize(13); });
+    fontSizeMenu->addAction(QStringLiteral("大（15）"), this, [this]() { setUiFontSize(15); });
+    fontSizeMenu->addAction(QStringLiteral("特大（18）"), this, [this]() { setUiFontSize(18); });
 
     QMenu* helpMenu = menuBar()->addMenu(QStringLiteral("帮助(&H)"));
     helpMenu->addAction(QStringLiteral("关于 CraftFlow"), this, [this]() {
@@ -503,11 +562,10 @@ void MainWindow::buildInterface() {
         QStringLiteral("▤  项目立项"),
         QStringLiteral("◎  AI 行动规划"),
         QStringLiteral("⌕  供应商与采购"),
-        QStringLiteral("◈  报价与成本"),
         QStringLiteral("✓  交付与追踪"),
         QStringLiteral("♙  团队与负责人"),
         QStringLiteral("⇩  数据来源与导入"),
-        QStringLiteral("⚙  系统设置")
+        QStringLiteral("◆  AI质检与规则")
     };
     for (int index = 0; index < names.size(); ++index) {
         auto* button = new QPushButton(names.at(index));
@@ -521,7 +579,7 @@ void MainWindow::buildInterface() {
     m_navigationGroup->button(0)->setChecked(true);
     sidebarLayout->addStretch();
 
-    m_storageLabel = new QLabel(QStringLiteral("● 本地文件已连接\nCRAFTFLOW_V3 · 自动保存"));
+    m_storageLabel = new QLabel(QStringLiteral("● 本地文件已连接\nCRAFTFLOW_V6 · 自动保存"));
     m_storageLabel->setObjectName(QStringLiteral("storageLabel"));
     sidebarLayout->addWidget(m_storageLabel);
 
@@ -545,8 +603,8 @@ void MainWindow::buildInterface() {
     headingLayout->addWidget(m_pageSubtitle);
     topbarLayout->addLayout(headingLayout);
     topbarLayout->addStretch();
-    auto* projectContextLabel = new QLabel(QStringLiteral("当前项目"));
-    projectContextLabel->setObjectName(QStringLiteral("pageSubtitle"));
+    m_projectContextLabel = new QLabel(QStringLiteral("当前项目"));
+    m_projectContextLabel->setObjectName(QStringLiteral("pageSubtitle"));
     m_projectCombo = new QComboBox;
     configureCombo(m_projectCombo);
     m_projectCombo->setMinimumWidth(450);
@@ -564,9 +622,9 @@ void MainWindow::buildInterface() {
                 m_activeProjectId = m_projectCombo->currentData().toString();
                 refreshAll();
             });
-    topbarLayout->addWidget(projectContextLabel);
+    topbarLayout->addWidget(m_projectContextLabel);
     topbarLayout->addWidget(m_projectCombo);
-    auto* projectSearchButton = makeButton(QString(), QStringLiteral("primary"));
+    m_projectSearchButton = makeButton(QString(), QStringLiteral("primary"));
     QPixmap searchPixmap(20, 20);
     searchPixmap.fill(Qt::transparent);
     {
@@ -577,25 +635,28 @@ void MainWindow::buildInterface() {
         painter.drawEllipse(QRectF(2.5, 2.5, 10.5, 10.5));
         painter.drawLine(QPointF(11.5, 11.5), QPointF(17.5, 17.5));
     }
-    projectSearchButton->setIcon(QIcon(searchPixmap));
-    projectSearchButton->setIconSize(QSize(18, 18));
-    projectSearchButton->setFixedSize(38, 38);
-    projectSearchButton->setToolTip(QStringLiteral("搜索当前项目"));
-    projectSearchButton->setAccessibleName(QStringLiteral("搜索当前项目"));
-    connect(projectSearchButton, &QPushButton::clicked, this, [this]() {
+    m_projectSearchButton->setIcon(QIcon(searchPixmap));
+    m_projectSearchButton->setIconSize(QSize(18, 18));
+    m_projectSearchButton->setFixedSize(38, 38);
+    m_projectSearchButton->setToolTip(QStringLiteral("搜索当前项目"));
+    m_projectSearchButton->setAccessibleName(QStringLiteral("搜索当前项目"));
+    connect(m_projectSearchButton, &QPushButton::clicked, this, [this]() {
         m_projectCombo->setFocus(Qt::ShortcutFocusReason);
-        if (m_projectCombo->lineEdit()) {
-            m_projectCombo->lineEdit()->selectAll();
-        }
         if (m_projectCombo->completer()) {
+            QString query = m_projectCombo->lineEdit()
+                ? m_projectCombo->lineEdit()->text().trimmed() : QString();
+            if (query == m_projectCombo->currentText().trimmed()) {
+                query.clear();
+            }
+            m_projectCombo->completer()->setCompletionPrefix(query);
             m_projectCombo->completer()->complete();
         }
     });
-    topbarLayout->addWidget(projectSearchButton);
+    topbarLayout->addWidget(m_projectSearchButton);
     topbarLayout->addSpacing(10);
-    auto* refreshButton = makeButton(QStringLiteral("刷新"), QStringLiteral("primary"));
-    connect(refreshButton, &QPushButton::clicked, this, [this]() { refreshAll(); });
-    topbarLayout->addWidget(refreshButton);
+    m_refreshButton = makeButton(QStringLiteral("刷新"), QStringLiteral("primary"));
+    connect(m_refreshButton, &QPushButton::clicked, this, [this]() { refreshAll(); });
+    topbarLayout->addWidget(m_refreshButton);
     workspaceLayout->addWidget(topbar);
 
     m_pages = new QStackedWidget;
@@ -603,11 +664,25 @@ void MainWindow::buildInterface() {
     m_pages->addWidget(buildOrdersPage());
     m_expertWorkspace = new ExpertWorkspace(
         m_service,
-        [this]() { createOrder(); },
-        [this]() { m_activeProjectId.clear(); refreshAll(); });
+        [this]() { return choosePendingInquiryForAi(); },
+        [this]() { m_activeProjectId.clear(); refreshAll(); },
+        [this]() {
+            navigate(1);
+            if (m_navigationGroup && m_navigationGroup->button(1)) {
+                m_navigationGroup->button(1)->setChecked(true);
+            }
+            if (m_orderTable && !m_activeProjectId.isEmpty()) {
+                for (int row = 0; row < m_orderTable->rowCount(); ++row) {
+                    const QTableWidgetItem* item = m_orderTable->item(row, 0);
+                    if (item && item->data(Qt::UserRole).toString() == m_activeProjectId) {
+                        m_orderTable->setCurrentCell(row, 0);
+                        break;
+                    }
+                }
+            }
+        });
     m_pages->addWidget(m_expertWorkspace);
     m_pages->addWidget(buildSuppliersPage());
-    m_pages->addWidget(buildQuotesPage());
     m_pages->addWidget(buildDeliveryPage());
     m_teamPage = new TeamPage(m_service, [this]() { refreshAll(); });
     m_pages->addWidget(m_teamPage);
@@ -624,23 +699,27 @@ void MainWindow::buildInterface() {
 void MainWindow::navigate(int pageIndex) {
     static const QStringList titles = {
         QStringLiteral("项目总览"), QStringLiteral("项目立项"), QStringLiteral("AI 行动规划"),
-        QStringLiteral("供应商与采购"), QStringLiteral("报价与成本"), QStringLiteral("交付与追踪"),
-        QStringLiteral("团队与负责人"), QStringLiteral("数据来源与导入"), QStringLiteral("系统设置 · 风险模型验证")
+        QStringLiteral("供应商与采购"), QStringLiteral("交付与追踪"),
+        QStringLiteral("团队与负责人"), QStringLiteral("数据来源与导入"), QStringLiteral("AI质检与规则 · 风险模型验证")
     };
     static const QStringList subtitles = {
         QStringLiteral("查看出口项目的阶段、负责人、进度和下一步任务"),
         QStringLiteral("定义产品、客户、数量、预算、交期、合规与项目负责人"),
         QStringLiteral("让财务、采购、选品、合规专家读取当前项目并生成行动任务"),
-        QStringLiteral("围绕当前项目筛选候选工厂、记录联系和资格核验状态"),
-        QStringLiteral("录入当前项目报价、计算总成本并解释延期风险"),
+        QStringLiteral("选择立项项目、比较候选供应商，并直接查看和决定是否采用其正式报价"),
         QStringLiteral("查看当前项目每个阶段的负责人、期限、状态和完成证据"),
         QStringLiteral("管理 1–10 人共享团队并查看每人负责的项目和任务"),
         QStringLiteral("导入阿里国际站询盘、供应商和报价 CSV，并保留数据来源"),
-        QStringLiteral("验证风险模型准确率、召回率和 F1；该页面不参与日常业务流转")
+        QStringLiteral("验证风险模型，并查看数据来源、专家规则、供应商匹配和采购比较规则")
     };
     m_pages->setCurrentIndex(pageIndex);
     m_pageTitle->setText(titles.at(pageIndex));
     m_pageSubtitle->setText(subtitles.at(pageIndex));
+    const bool showProjectContext = pageIndex == 0 || pageIndex == 4;
+    if (m_projectContextLabel) m_projectContextLabel->setVisible(showProjectContext);
+    if (m_projectCombo) m_projectCombo->setVisible(showProjectContext);
+    if (m_projectSearchButton) m_projectSearchButton->setVisible(showProjectContext);
+    if (m_refreshButton) m_refreshButton->setVisible(showProjectContext);
     refreshAll();
 }
 
@@ -653,6 +732,20 @@ QWidget* MainWindow::buildDashboardPage() {
     layout->addWidget(makePageIntro(
         QStringLiteral("项目总览 · 用来快速判断当前项目“现在最该处理什么”"),
         QStringLiteral("这里不录入数据，而是把已有订单、报价风险、供应商匹配和交付节点汇总成决策看板：先看高风险与临期任务，再看优先供应商。")));
+
+    auto* simulationCard = makeCard();
+    auto* simulationLayout = new QHBoxLayout(simulationCard);
+    simulationLayout->setContentsMargins(16, 10, 16, 10);
+    auto* simulationText = new QLabel(QStringLiteral(
+        "<b>课程月度模拟：</b>随机生成一整月询盘、AI评估、立项、供应商、报价、采购决策和交付任务；每次数据不同，并写入团队工作记录。"));
+    simulationText->setWordWrap(true);
+    auto* simulationButton = makeButton(QStringLiteral("开始模拟一个月的系统执行效果"),
+                                        QStringLiteral("accent"));
+    connect(simulationButton, &QPushButton::clicked, this,
+            [this]() { runMonthlySimulation(); });
+    simulationLayout->addWidget(simulationText, 1);
+    simulationLayout->addWidget(simulationButton);
+    layout->addWidget(simulationCard);
 
     auto* cards = new QHBoxLayout;
     cards->setSpacing(14);
@@ -730,8 +823,8 @@ QWidget* MainWindow::buildDashboardPage() {
         if (item) {
             m_activeProjectId = item->data(Qt::UserRole).toString();
             refreshAll();
-            navigate(5);
-            m_navigationGroup->button(5)->setChecked(true);
+            navigate(4);
+            m_navigationGroup->button(4)->setChecked(true);
         }
     });
     return content;
@@ -745,7 +838,7 @@ QWidget* MainWindow::buildOrdersPage() {
 
     layout->addWidget(makePageIntro(
         QStringLiteral("询盘收件箱与项目立项 · 先确认客户需求，再组织选品和执行"),
-        QStringLiteral("本地模拟或导入的真实客户询盘先显示为“待确认询盘”。项目负责人确认需求真实、采购方和产品信息有效后，点击“确认询盘并立项”转为正式客户询盘型出口项目；也可以点击“新建出口项目”直接录入已有客户项目。")));
+        QStringLiteral("本地模拟或导入的真实客户询盘先显示为“待确认询盘”。点击询盘查看完整需求，先由 AI 分析是否可接；结论为“建议接”后返回本页点击“确认询盘并立项”。正式项目的编辑、任务和状态更新统一在“交付与追踪”中完成。")));
 
     auto* toolbarCard = makeCard();
     auto* toolbar = new QHBoxLayout(toolbarCard);
@@ -762,20 +855,14 @@ QWidget* MainWindow::buildOrdersPage() {
                                    QStringLiteral("生产中"), QStringLiteral("质检中"),
                                    QStringLiteral("运输中"), QStringLiteral("已完成")});
     configureCombo(m_orderStatusFilter);
-    auto* addButton = makeButton(QStringLiteral("＋ 新建出口项目"), QStringLiteral("primary"));
-    auto* confirmButton = makeButton(QStringLiteral("确认询盘并立项"));
-    auto* editButton = makeButton(QStringLiteral("编辑"));
-    auto* deleteButton = makeButton(QStringLiteral("删除"), QStringLiteral("danger"));
     toolbar->addWidget(m_orderSearch);
     toolbar->addWidget(searchButton);
     toolbar->addWidget(m_orderStatusFilter);
     toolbar->addStretch();
-    toolbar->addWidget(addButton);
-    toolbar->addWidget(confirmButton);
-    toolbar->addWidget(editButton);
-    toolbar->addWidget(deleteButton);
     layout->addWidget(toolbarCard);
 
+    auto* splitter = new QSplitter(Qt::Horizontal);
+    splitter->setHandleWidth(12);
     auto* tableCard = makeCard();
     auto* tableLayout = new QVBoxLayout(tableCard);
     tableLayout->setContentsMargins(16, 16, 16, 16);
@@ -786,16 +873,64 @@ QWidget* MainWindow::buildOrdersPage() {
                               QStringLiteral("数据来源")});
     m_orderTable->setSortingEnabled(true);
     tableLayout->addWidget(m_orderTable);
-    layout->addWidget(tableCard, 1);
+
+    auto* detailCard = makeCard();
+    detailCard->setMinimumWidth(330);
+    auto* detailLayout = new QVBoxLayout(detailCard);
+    detailLayout->setContentsMargins(16, 14, 16, 16);
+    m_inquiryDetailTitle = new QLabel(QStringLiteral("询盘 / 项目详情"));
+    m_inquiryDetailTitle->setObjectName(QStringLiteral("sectionTitle"));
+    m_inquiryDetail = new QTextBrowser;
+    m_inquiryDetail->setOpenExternalLinks(false);
+    m_inquiryDetail->setHtml(QStringLiteral(
+        "<p style='color:#7889a3'>点击左侧任意待确认询盘或项目，在这里查看完整信息。</p>"
+        "<p style='color:#7889a3'>待确认询盘可以先交给 AI 分析是否值得接；确认立项后的项目请在“交付与追踪”中编辑和更新状态。</p>"));
+    m_aiInquiryButton = makeButton(QStringLiteral("AI 分析是否可接"), QStringLiteral("accent"));
+    m_inquiryOwnerLabel = new QLabel(QStringLiteral("立项负责人：待选择"));
+    m_inquiryOwnerLabel->setStyleSheet(QStringLiteral("color:#334a66;font-weight:700;"));
+    m_chooseInquiryOwnerButton = makeButton(QStringLiteral("选择立项负责人"));
+    m_confirmInquiryButton = makeButton(QStringLiteral("确认询盘并立项"), QStringLiteral("primary"));
+    m_openProjectButton = makeButton(QStringLiteral("打开交付与追踪"));
+    m_aiInquiryButton->setEnabled(false);
+    m_chooseInquiryOwnerButton->setEnabled(false);
+    m_confirmInquiryButton->setEnabled(false);
+    m_openProjectButton->setEnabled(false);
+    detailLayout->addWidget(m_inquiryDetailTitle);
+    detailLayout->addWidget(m_inquiryDetail, 1);
+    detailLayout->addWidget(m_inquiryOwnerLabel);
+    detailLayout->addWidget(m_chooseInquiryOwnerButton);
+    detailLayout->addWidget(m_aiInquiryButton);
+    detailLayout->addWidget(m_confirmInquiryButton);
+    detailLayout->addWidget(m_openProjectButton);
+    splitter->addWidget(tableCard);
+    splitter->addWidget(detailCard);
+    splitter->setSizes({860, 340});
+    layout->addWidget(splitter, 1);
 
     connect(m_orderSearch, &QLineEdit::textChanged, this, [this]() { refreshOrders(); });
     connect(searchButton, &QPushButton::clicked, this, [this]() { refreshOrders(); });
     connect(m_orderStatusFilter, &QComboBox::currentTextChanged, this, [this]() { refreshOrders(); });
-    connect(addButton, &QPushButton::clicked, this, [this]() { createOrder(); });
-    connect(confirmButton, &QPushButton::clicked, this, [this]() { confirmSelectedInquiry(); });
-    connect(editButton, &QPushButton::clicked, this, [this]() { editSelectedOrder(); });
-    connect(deleteButton, &QPushButton::clicked, this, [this]() { deleteSelectedOrder(); });
-    connect(m_orderTable, &QTableWidget::cellDoubleClicked, this, [this](int, int) { editSelectedOrder(); });
+    connect(m_aiInquiryButton, &QPushButton::clicked, this,
+            [this]() { analyzeSelectedInquiryWithAi(); });
+    connect(m_chooseInquiryOwnerButton, &QPushButton::clicked, this,
+            [this]() { chooseInquiryOwner(); });
+    connect(m_confirmInquiryButton, &QPushButton::clicked, this,
+            [this]() { confirmSelectedInquiry(); });
+    connect(m_openProjectButton, &QPushButton::clicked, this,
+            [this]() { openSelectedProjectDelivery(); });
+    connect(m_orderTable, &QTableWidget::cellClicked, this, [this](int row, int) {
+        const QTableWidgetItem* item = m_orderTable->item(row, 0);
+        if (item) {
+            refreshInquiryDetail(item->data(Qt::UserRole).toString());
+        }
+    });
+    connect(m_orderTable, &QTableWidget::currentCellChanged, this,
+            [this](int row, int, int, int) {
+                if (row >= 0) {
+                    const QTableWidgetItem* item = m_orderTable->item(row, 0);
+                    if (item) refreshInquiryDetail(item->data(Qt::UserRole).toString());
+                }
+            });
     return content;
 }
 
@@ -807,7 +942,7 @@ QWidget* MainWindow::buildSuppliersPage() {
 
     layout->addWidget(makePageIntro(
         QStringLiteral("供应商发现 · 为订单找到能做、做得稳、来得及的合作工厂"),
-        QStringLiteral("这里维护候选工厂的品类能力、起订量、交期和履约档案。匹配分 = 品类能力 32 + 起订量 20 + 历史准时交付率 25 + 交期 13 + 响应 5 + 资料核验 5；历史准时交付率表示过去按约定日期完成交付的比例。双击供应商可查看完整信息和对当前项目的判断。")));
+        QStringLiteral("左侧维护供应商能力库，右侧选择任意已立项项目查询匹配供应商。新建供应商默认“暂无历史履约记录”，不能凭空填写准时率；准时率只由历史已完成订单数和其中按时交付订单数自动计算。双击供应商可查看完整信息及对所选项目的匹配理由。")));
 
     auto* toolbarCard = makeCard();
     auto* toolbar = new QHBoxLayout(toolbarCard);
@@ -837,8 +972,8 @@ QWidget* MainWindow::buildSuppliersPage() {
     supplierLayout->addWidget(supplierTitle);
     m_supplierTable = makeTable({QStringLiteral("供应商"), QStringLiteral("国家"), QStringLiteral("能力"),
                                  QStringLiteral("起订量"), QStringLiteral("交期"),
-                                 QStringLiteral("历史准时交付率"), QStringLiteral("响应"), QStringLiteral("资料状态"),
-                                 QStringLiteral("数据来源")});
+                                 QStringLiteral("历史准时交付率"), QStringLiteral("响应"),
+                                 QStringLiteral("资料状态")});
     supplierLayout->addWidget(m_supplierTable);
 
     auto* recCard = makeCard();
@@ -850,14 +985,29 @@ QWidget* MainWindow::buildSuppliersPage() {
     m_supplierOrderCombo = new QComboBox;
     configureCombo(m_supplierOrderCombo);
     m_supplierOrderCombo->setMinimumWidth(390);
+    m_supplierOrderCombo->setEditable(true);
+    m_supplierOrderCombo->setInsertPolicy(QComboBox::NoInsert);
+    m_supplierOrderCombo->lineEdit()->setPlaceholderText(QStringLiteral("输入项目编号、产品、客户或负责人搜索"));
+    auto* supplierProjectCompleter = new QCompleter(m_supplierOrderCombo->model(), m_supplierOrderCombo);
+    supplierProjectCompleter->setCaseSensitivity(Qt::CaseInsensitive);
+    supplierProjectCompleter->setFilterMode(Qt::MatchContains);
+    supplierProjectCompleter->setCompletionMode(QCompleter::PopupCompletion);
+    m_supplierOrderCombo->setCompleter(supplierProjectCompleter);
+    auto* supplierProjectSearch = makeButton(QStringLiteral("搜索"), QStringLiteral("primary"));
     recHeader->addWidget(recTitle);
     recHeader->addStretch();
     recHeader->addWidget(m_supplierOrderCombo);
+    recHeader->addWidget(supplierProjectSearch);
     recLayout->addLayout(recHeader);
     auto* recHint = new QLabel(QStringLiteral("评分综合定制能力、起订量、历史准时率、交期、响应速度与资质核验。"));
     recHint->setObjectName(QStringLiteral("muted"));
     recHint->setWordWrap(true);
     recLayout->addWidget(recHint);
+    m_procurementAnalysis = new QLabel(QStringLiteral("选择已立项项目后显示预计采购成本与毛利分析。"));
+    m_procurementAnalysis->setWordWrap(true);
+    m_procurementAnalysis->setStyleSheet(QStringLiteral(
+        "background:#f3f7fd;border:1px solid #dbe6f5;border-radius:9px;padding:9px 11px;color:#35506f;"));
+    recLayout->addWidget(m_procurementAnalysis);
     m_recommendationTable = makeTable({QStringLiteral("排名"), QStringLiteral("推荐供应商"),
                                        QStringLiteral("匹配分"), QStringLiteral("判断依据")});
     m_recommendationTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
@@ -865,18 +1015,71 @@ QWidget* MainWindow::buildSuppliersPage() {
     splitter->addWidget(supplierCard);
     splitter->addWidget(recCard);
     splitter->setSizes({760, 570});
-    layout->addWidget(splitter, 1);
+    splitter->setMinimumHeight(520);
+    QWidget* quotePanel = buildQuotesPage();
+    quotePanel->layout()->setContentsMargins(0, 0, 0, 0);
+    quotePanel->setMinimumHeight(640);
+    m_quoteOrderCombo->setVisible(false);
+    m_quoteProjectLabel->setVisible(false);
+    layout->addWidget(splitter);
+    layout->addWidget(quotePanel);
 
     connect(m_supplierSearch, &QLineEdit::textChanged, this, [this]() { refreshSuppliers(); });
     connect(m_supplierOrderCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, [this](int) { refreshRecommendations(); });
+            this, [this](int) {
+                m_activeProjectId = selectedSupplierOrderId();
+                if (m_quoteOrderCombo) {
+                    const QSignalBlocker blocker(m_quoteOrderCombo);
+                    const int index = m_quoteOrderCombo->findData(m_activeProjectId);
+                    if (index >= 0) m_quoteOrderCombo->setCurrentIndex(index);
+                }
+                m_selectedCandidateSupplierId.clear();
+                refreshRecommendations();
+                refreshQuotes();
+                refreshCandidateAnalysis();
+            });
+    connect(supplierProjectSearch, &QPushButton::clicked, this, [this]() {
+        m_supplierOrderCombo->setFocus(Qt::ShortcutFocusReason);
+        QString query = m_supplierOrderCombo->lineEdit()
+            ? m_supplierOrderCombo->lineEdit()->text().trimmed() : QString();
+        if (query == m_supplierOrderCombo->currentText().trimmed()) {
+            query.clear();
+        }
+        if (m_supplierOrderCombo->completer()) {
+            m_supplierOrderCombo->completer()->setCompletionPrefix(query);
+            m_supplierOrderCombo->completer()->complete();
+        }
+    });
     connect(addButton, &QPushButton::clicked, this, [this]() { createSupplier(); });
     connect(detailButton, &QPushButton::clicked, this, [this]() { showSelectedSupplierDetails(); });
     connect(editButton, &QPushButton::clicked, this, [this]() { editSelectedSupplier(); });
     connect(deleteButton, &QPushButton::clicked, this, [this]() { deleteSelectedSupplier(); });
     connect(m_supplierTable, &QTableWidget::cellDoubleClicked, this,
             [this](int, int) { showSelectedSupplierDetails(); });
-    return content;
+    connect(m_recommendationTable, &QTableWidget::cellClicked, this, [this](int row, int) {
+        const QTableWidgetItem* item = m_recommendationTable->item(row, 1);
+        if (!item) return;
+        const QString supplierId = item->data(Qt::UserRole).toString();
+        m_selectedCandidateSupplierId = supplierId;
+        refreshCandidateAnalysis();
+        for (int quoteRow = 0; quoteRow < m_quoteRows.size(); ++quoteRow) {
+            if (m_quoteRows.at(quoteRow).quote.supplierId == supplierId) {
+                m_quoteTable->setCurrentCell(quoteRow, 0);
+                m_quoteTable->scrollToItem(m_quoteTable->item(quoteRow, 0));
+                return;
+            }
+        }
+        m_quoteExplanation->setText(QStringLiteral(
+            "<b>%1 尚无正式报价</b><br><br>该供应商只是匹配候选。请点击下方“＋ 报价”录入其实际单价、交期和贸易术语，"
+            "然后由流程负责人选择采用或不采用。").arg(item->text().toHtmlEscaped()));
+    });
+    content->setMinimumHeight(1540);
+    auto* scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setWidget(content);
+    return scroll;
 }
 
 QWidget* MainWindow::buildQuotesPage() {
@@ -887,14 +1090,46 @@ QWidget* MainWindow::buildQuotesPage() {
     layout->setSpacing(14);
 
     layout->addWidget(makePageIntro(
-        QStringLiteral("报价与成本 · 比较当前项目收到的供应商报价"),
+        QStringLiteral("采购报价与成本 · 选择候选供应商后比较正式报价并决定是否采用"),
         QStringLiteral("业务关系是：供应商与采购模块先找到候选工厂 → 工厂针对当前项目提交报价 → 本页把单价和币种折算成预计总成本，并按匹配能力、历史准时交付率、交期和定制难度预测延期风险 → 选定报价后，到“交付与追踪”维护打样、生产、质检和运输任务。")));
+
+    auto* candidateCard = makeCard();
+    auto* candidateLayout = new QVBoxLayout(candidateCard);
+    candidateLayout->setContentsMargins(16, 12, 16, 14);
+    auto* candidateTitle = new QLabel(QStringLiteral("所选推荐供应商分析与询价决策"));
+    candidateTitle->setObjectName(QStringLiteral("sectionTitle"));
+    m_candidateAnalysis = new QTextBrowser;
+    m_candidateAnalysis->setMaximumHeight(118);
+    m_candidateAnalysis->setHtml(QStringLiteral(
+        "<p style='color:#7889a3'>点击上方“订单智能匹配”中的供应商，这里显示该供应商的匹配分析，并由流程负责人决定是否向其索取正式报价。</p>"));
+    auto* decisionRow = new QHBoxLayout;
+    auto* ownerLabel = new QLabel(QStringLiteral("流程负责人"));
+    ownerLabel->setObjectName(QStringLiteral("muted"));
+    m_candidateOwnerCombo = new QComboBox;
+    for (const TeamMember& member : m_service.teamMembers()) {
+        if (member.active) {
+            m_candidateOwnerCombo->addItem(member.name + QStringLiteral(" · ") + member.role, member.name);
+        }
+    }
+    m_requireQuoteButton = makeButton(QStringLiteral("需要报价并录入"), QStringLiteral("primary"));
+    m_noQuoteButton = makeButton(QStringLiteral("不报价"));
+    m_requireQuoteButton->setEnabled(false);
+    m_noQuoteButton->setEnabled(false);
+    decisionRow->addWidget(ownerLabel);
+    decisionRow->addWidget(m_candidateOwnerCombo);
+    decisionRow->addStretch();
+    decisionRow->addWidget(m_requireQuoteButton);
+    decisionRow->addWidget(m_noQuoteButton);
+    candidateLayout->addWidget(candidateTitle);
+    candidateLayout->addWidget(m_candidateAnalysis);
+    candidateLayout->addLayout(decisionRow);
+    layout->addWidget(candidateCard);
 
     auto* controlCard = makeCard();
     auto* controls = new QHBoxLayout(controlCard);
     controls->setContentsMargins(18, 13, 18, 13);
-    auto* orderLabel = new QLabel(QStringLiteral("当前项目"));
-    orderLabel->setObjectName(QStringLiteral("muted"));
+    m_quoteProjectLabel = new QLabel(QStringLiteral("当前项目"));
+    m_quoteProjectLabel->setObjectName(QStringLiteral("muted"));
     m_quoteOrderCombo = new QComboBox;
     configureCombo(m_quoteOrderCombo);
     m_quoteOrderCombo->setMinimumWidth(370);
@@ -907,8 +1142,9 @@ QWidget* MainWindow::buildQuotesPage() {
     auto* addButton = makeButton(QStringLiteral("＋ 报价"));
     auto* editButton = makeButton(QStringLiteral("编辑"));
     auto* deleteButton = makeButton(QStringLiteral("删除"), QStringLiteral("danger"));
-    auto* awardButton = makeButton(QStringLiteral("选定该报价"), QStringLiteral("accent"));
-    controls->addWidget(orderLabel);
+    auto* awardButton = makeButton(QStringLiteral("采用该报价"), QStringLiteral("accent"));
+    auto* rejectButton = makeButton(QStringLiteral("不采用该报价"));
+    controls->addWidget(m_quoteProjectLabel);
     controls->addWidget(m_quoteOrderCombo);
     controls->addSpacing(10);
     controls->addWidget(modelLabel);
@@ -919,6 +1155,7 @@ QWidget* MainWindow::buildQuotesPage() {
     controls->addWidget(editButton);
     controls->addWidget(deleteButton);
     controls->addWidget(awardButton);
+    controls->addWidget(rejectButton);
     layout->addWidget(controlCard);
 
     auto* quoteCard = makeCard();
@@ -934,9 +1171,10 @@ QWidget* MainWindow::buildQuotesPage() {
     quoteHeader->addWidget(quoteHint);
     quoteLayout->addLayout(quoteHeader);
     m_quoteTable = makeTable({QStringLiteral("供应商"), QStringLiteral("报价"), QStringLiteral("单价"),
-                              QStringLiteral("总成本 USD"), QStringLiteral("交期"),
+                              QStringLiteral("总成本（折算USD）"), QStringLiteral("交期"),
                               QStringLiteral("延期概率"), QStringLiteral("风险等级"),
-                              QStringLiteral("推荐分"), QStringLiteral("状态"), QStringLiteral("数据来源")});
+                              QStringLiteral("推荐分"), QStringLiteral("状态"), QStringLiteral("数据来源"),
+                              QStringLiteral("流程负责人")});
     quoteLayout->addWidget(m_quoteTable);
     layout->addWidget(quoteCard, 3);
 
@@ -963,6 +1201,11 @@ QWidget* MainWindow::buildQuotesPage() {
     connect(editButton, &QPushButton::clicked, this, [this]() { editSelectedQuote(); });
     connect(deleteButton, &QPushButton::clicked, this, [this]() { deleteSelectedQuote(); });
     connect(awardButton, &QPushButton::clicked, this, [this]() { markSelectedQuoteWon(); });
+    connect(rejectButton, &QPushButton::clicked, this, [this]() { rejectSelectedQuote(); });
+    connect(m_requireQuoteButton, &QPushButton::clicked, this,
+            [this]() { decideCandidateQuote(true); });
+    connect(m_noQuoteButton, &QPushButton::clicked, this,
+            [this]() { decideCandidateQuote(false); });
     connect(m_quoteTable, &QTableWidget::currentCellChanged, this,
             [this](int currentRow, int, int, int) {
                 if (currentRow < 0 || currentRow >= m_quoteRows.size()) {
@@ -1007,16 +1250,16 @@ QWidget* MainWindow::buildDeliveryPage() {
     auto* summaryCard = makeCard();
     auto* summaryLayout = new QHBoxLayout(summaryCard);
     summaryLayout->setContentsMargins(18, 12, 18, 12);
-    m_deliverySummary = new QLabel(QStringLiteral("请选择当前项目。"));
-    m_deliverySummary->setWordWrap(true);
-    m_deliverySummary->setTextFormat(Qt::RichText);
+    m_deliverySummary = new QTextBrowser;
+    m_deliverySummary->setOpenExternalLinks(false);
+    m_deliverySummary->setMinimumHeight(130);
+    m_deliverySummary->setMaximumHeight(175);
+    m_deliverySummary->setHtml(QStringLiteral("<p>请选择当前项目。</p>"));
     auto* editProject = makeButton(QStringLiteral("编辑项目信息"));
     auto* completeProject = makeButton(QStringLiteral("确认项目完成"), QStringLiteral("accent"));
-    auto* reopenProject = makeButton(QStringLiteral("重新打开项目"));
     summaryLayout->addWidget(m_deliverySummary, 1);
     summaryLayout->addWidget(editProject);
     summaryLayout->addWidget(completeProject);
-    summaryLayout->addWidget(reopenProject);
     layout->addWidget(summaryCard);
     auto* panel = makeCard();
     auto* panelLayout = new QVBoxLayout(panel);
@@ -1027,12 +1270,18 @@ QWidget* MainWindow::buildDeliveryPage() {
     auto* add = makeButton(QStringLiteral("＋ 新建任务"), QStringLiteral("primary"));
     auto* edit = makeButton(QStringLiteral("编辑"));
     auto* complete = makeButton(QStringLiteral("标记完成"), QStringLiteral("accent"));
+    auto* incomplete = makeButton(QStringLiteral("标记未完成"));
+    auto* moveUp = makeButton(QStringLiteral("上移"));
+    auto* moveDown = makeButton(QStringLiteral("下移"));
     auto* remove = makeButton(QStringLiteral("删除"), QStringLiteral("danger"));
     header->addWidget(title);
     header->addStretch();
     header->addWidget(add);
     header->addWidget(edit);
     header->addWidget(complete);
+    header->addWidget(incomplete);
+    header->addWidget(moveUp);
+    header->addWidget(moveDown);
     header->addWidget(remove);
     panelLayout->addLayout(header);
     m_deliveryTable = makeTable({
@@ -1044,6 +1293,10 @@ QWidget* MainWindow::buildDeliveryPage() {
     connect(add, &QPushButton::clicked, this, [this]() { createDeliveryTask(); });
     connect(edit, &QPushButton::clicked, this, [this]() { editSelectedDeliveryTask(); });
     connect(complete, &QPushButton::clicked, this, [this]() { completeSelectedDeliveryTask(); });
+    connect(incomplete, &QPushButton::clicked, this,
+            [this]() { markSelectedDeliveryTaskIncomplete(); });
+    connect(moveUp, &QPushButton::clicked, this, [this]() { moveSelectedDeliveryTask(-1); });
+    connect(moveDown, &QPushButton::clicked, this, [this]() { moveSelectedDeliveryTask(1); });
     connect(remove, &QPushButton::clicked, this, [this]() { deleteSelectedDeliveryTask(); });
     connect(m_deliveryTable, &QTableWidget::cellDoubleClicked, this,
             [this](int, int) { editSelectedDeliveryTask(); });
@@ -1051,8 +1304,6 @@ QWidget* MainWindow::buildDeliveryPage() {
             [this]() { editActiveProjectFromDelivery(); });
     connect(completeProject, &QPushButton::clicked, this,
             [this]() { completeActiveProject(); });
-    connect(reopenProject, &QPushButton::clicked, this,
-            [this]() { reopenActiveProject(); });
     return content;
 }
 
@@ -1071,7 +1322,7 @@ QWidget* MainWindow::buildEvaluationPage() {
     auto* introLayout = new QHBoxLayout(introCard);
     introLayout->setContentsMargins(22, 18, 22, 18);
     auto* introText = new QVBoxLayout;
-    auto* introTitle = new QLabel(QStringLiteral("高级工具 · 检查系统的延期预测是否可靠"));
+    auto* introTitle = new QLabel(QStringLiteral("AI质检与规则 · 检查模型可信度并公开所有判断依据"));
     introTitle->setObjectName(QStringLiteral("sectionTitle"));
     auto* introBody = new QLabel(QStringLiteral(
         "这里不是日常业务页面，也不会修改项目。它只回答一个问题：系统在报价页给出的“延期风险”是否可信？"
@@ -1141,13 +1392,29 @@ QWidget* MainWindow::buildEvaluationPage() {
     auto* methodCard = makeCard();
     auto* methodLayout = new QVBoxLayout(methodCard);
     methodLayout->setContentsMargins(22, 18, 22, 20);
-    auto* methodTitle = new QLabel(QStringLiteral("可解释性与学术诚信说明"));
+    auto* methodTitle = new QLabel(QStringLiteral("规则手册、数据来源与学术诚信说明"));
     methodTitle->setObjectName(QStringLiteral("sectionTitle"));
     auto* methodBody = new QLabel(QStringLiteral(
-        "• 输入特征：交期缺口、定制复杂度、供应商历史准时率、订单数量 / 起订量比例。<br>"
-        "• 朴素贝叶斯使用拉普拉斯平滑，避免未见特征导致概率为 0。<br>"
-        "• 内置数据为固定种子的教学评测数据；导入真实公开数据时，必须在数据来源清单中记录许可证、字段映射与用途。<br>"
-        "• 模型结果只作为辅助建议，系统不会自动下单、发送消息或修改人工确认的结果。"));
+        "<b>一、数据来源</b><br>"
+        "• 项目、供应商、报价、任务、团队和风险训练记录默认均为课程模拟数据，保存在 data/seed，不代表真实客户或工厂。<br>"
+        "• 用户在系统中的修改保存到 data/runtime；真实 CSV 导入文件和 API 拉取询盘也进入 runtime，并保留“阿里国际站导入、CRM导入、CSV导入、API连接”等来源。<br>"
+        "• API 只接受用户有权访问的接口；Token 不写入文件。桌面版不会在程序关闭时继续联网轮询。<br><br>"
+        "<b>二、供应商匹配规则</b><br>"
+        "• 品类能力 32 + 起订量 20 + 历史准时交付率 25 + 常规交期 13 + 响应速度 5 + 资料核验 5，总分 100。<br>"
+        "• 新供应商没有历史记录时不能填写虚假准时率，匹配暂按中性值 75% 计算并明确标注。<br><br>"
+        "<b>三、报价推荐与延期风险规则</b><br>"
+        "• 报价推荐分 = 供应商匹配分 42% + 风险 28% + 成本 16% + 交期 14%，只比较正式报价。<br>"
+        "• 规则延期概率参考交期缺口、工艺与交付难度、历史准时交付率、数量/起订量比例；它不包含财务亏损、版权、关税或物流异常。<br>"
+        "• 朴素贝叶斯使用相同四类离散特征和拉普拉斯平滑；80% 训练、20% 独立测试，固定随机种子 20261226。<br><br>"
+        "<b>四、AI 专家规则参考</b><br>"
+        "• 财务专家：客户项目预算 − 当前实际最低报价成本，输出预算空间；没有报价时才使用供应商参考价。<br>"
+        "• 采购专家：候选供应商匹配、起订量、历史履约和交期；是否采用由内部流程负责人人工决定。<br>"
+        "• 选品专家：品类预算、数量、报价、复杂度；无法替代真实市场调研。<br>"
+        "• 合规专家：按产品类型检查 CE、RoHS、EN71、原创授权、肖像和商标文本；不能替代实验室或律师意见。<br>"
+        "• 项目协调员：汇总未报价项目、任务、风险和行动顺序；不会自动下单、发送消息或替人确认。<br><br>"
+        "<b>五、采购决策边界</b><br>"
+        "• 推荐供应商只是候选；“需要报价/不报价”和“采用/不采用”必须由启用的内部团队成员确认并保存流程负责人。<br>"
+        "• 内置数据用于验证程序流程，模型指标不代表真实行业准确率。"));
     methodBody->setWordWrap(true);
     methodBody->setTextFormat(Qt::RichText);
     methodLayout->addWidget(methodTitle);
@@ -1216,9 +1483,25 @@ void MainWindow::refreshOrderSelectors() {
     {
         const QSignalBlocker blocker(m_supplierOrderCombo);
         m_supplierOrderCombo->clear();
-        if (activeProject) {
-            m_supplierOrderCombo->addItem(activeProject->id + QStringLiteral(" · ") + activeProject->title,
-                                          activeProject->id);
+        for (const RfqOrder& order : m_service.orders()) {
+            if (order.status == QStringLiteral("待确认询盘")) {
+                continue;
+            }
+            m_supplierOrderCombo->addItem(
+                order.id + QStringLiteral(" · ") + order.projectType +
+                    QStringLiteral(" · ") + order.title + QStringLiteral(" · ") +
+                    order.buyer + QStringLiteral(" · ") + order.owner,
+                order.id);
+        }
+        int supplierIndex = m_supplierOrderCombo->findData(m_activeProjectId);
+        if (supplierIndex < 0 && m_supplierOrderCombo->count() > 0) {
+            supplierIndex = 0;
+        }
+        if (supplierIndex >= 0) {
+            m_supplierOrderCombo->setCurrentIndex(supplierIndex);
+            if (m_supplierOrderCombo->lineEdit()) {
+                m_supplierOrderCombo->lineEdit()->setCursorPosition(0);
+            }
         }
     }
     {
@@ -1404,6 +1687,62 @@ void MainWindow::refreshOrders() {
     }
     m_orderTable->setSortingEnabled(sorting);
     finishTableColumns(m_orderTable);
+    if (m_orderTable->rowCount() > 0 && m_orderTable->currentRow() < 0) {
+        m_orderTable->setCurrentCell(0, 0);
+    }
+    refreshInquiryDetail(selectedId(m_orderTable));
+}
+
+void MainWindow::refreshInquiryDetail(const QString& id) {
+    if (!m_inquiryDetail || id.isEmpty()) {
+        if (m_aiInquiryButton) {
+            m_aiInquiryButton->setEnabled(false);
+            m_chooseInquiryOwnerButton->setEnabled(false);
+            m_confirmInquiryButton->setEnabled(false);
+            m_openProjectButton->setEnabled(false);
+        }
+        return;
+    }
+    try {
+        const RfqOrder& order = m_service.requireOrder(id);
+        const bool pending = order.status == QStringLiteral("待确认询盘");
+        m_inquiryDetailTitle->setText(
+            pending ? QStringLiteral("客户询盘详情 · %1").arg(order.id)
+                    : QStringLiteral("已立项项目 · %1").arg(order.id));
+        const QString assessment = order.aiAssessment.isEmpty()
+            ? QStringLiteral("尚未进行 AI 可接性分析")
+            : order.aiAssessment + (order.aiAssessmentReason.isEmpty()
+                                      ? QString() : QStringLiteral("：") + order.aiAssessmentReason);
+        m_inquiryDetail->setHtml(QStringLiteral(
+            "<div style='line-height:155%%'>"
+            "<b>%1</b><br><span style='color:#72839b'>%2 · %3</span><br><br>"
+            "<b>采购方：</b>%4<br><b>目的国家：</b>%5<br>"
+            "<b>品类：</b>%6<br><b>数量：</b>%7<br>"
+            "<b>目标预算：</b>%8 %9<br><b>目标交期：</b>%10<br>"
+            "<b>产品与定制规格：</b><br>%11<br><br>"
+            "<b>客户备注 / 合规要求：</b><br>%12<br><br>"
+            "<b>内部负责人：</b>%13<br><b>当前阶段：</b>%14<br>"
+            "<b>数据来源：</b>%15<br>"
+            "<b>AI 可接性结论：</b>%16</div>")
+            .arg(order.title.toHtmlEscaped(), order.projectType, order.sourceRecordId,
+                 order.buyer.toHtmlEscaped(), order.country.toHtmlEscaped(), order.category,
+                 QString::number(order.quantity),
+                 QString::number(order.unitBudget, 'f', 2), order.currency,
+                 order.targetDate.toString(QStringLiteral("yyyy-MM-dd")),
+                 order.customization.toHtmlEscaped(), order.notes.toHtmlEscaped(), order.owner,
+                 order.status, order.source, assessment.toHtmlEscaped()));
+        m_aiInquiryButton->setEnabled(pending);
+        m_inquiryOwnerLabel->setText(
+            (pending ? QStringLiteral("立项负责人：") : QStringLiteral("项目总负责人：")) + order.owner);
+        m_chooseInquiryOwnerButton->setEnabled(pending);
+        m_confirmInquiryButton->setEnabled(pending && order.aiAssessment == QStringLiteral("建议接"));
+        m_openProjectButton->setEnabled(!pending);
+    } catch (const std::exception&) {
+        m_aiInquiryButton->setEnabled(false);
+        m_chooseInquiryOwnerButton->setEnabled(false);
+        m_confirmInquiryButton->setEnabled(false);
+        m_openProjectButton->setEnabled(false);
+    }
 }
 
 void MainWindow::refreshSuppliers() {
@@ -1422,12 +1761,18 @@ void MainWindow::refreshSuppliers() {
         setTableItem(m_supplierTable, row, 2, supplier.category);
         setTableItem(m_supplierTable, row, 3, QString::number(supplier.minQuantity));
         setTableItem(m_supplierTable, row, 4, QStringLiteral("%1 天").arg(supplier.leadDays));
-        setTableItem(m_supplierTable, row, 5, QStringLiteral("%1%").arg(supplier.onTimeRate * 100.0, 0, 'f', 1),
-                     {}, supplier.onTimeRate >= 0.9 ? QStringLiteral("green") : QStringLiteral("orange"));
+        setTableItem(m_supplierTable, row, 5,
+                     supplier.historyOrders > 0
+                         ? QStringLiteral("%1%（%2/%3）")
+                               .arg(supplier.onTimeRate * 100.0, 0, 'f', 1)
+                               .arg(supplier.onTimeOrders).arg(supplier.historyOrders)
+                         : QStringLiteral("暂无历史"),
+                     {}, supplier.historyOrders > 0
+                             ? (supplier.onTimeRate >= 0.9 ? QStringLiteral("green") : QStringLiteral("orange"))
+                             : QStringLiteral("blue"));
         setTableItem(m_supplierTable, row, 6, QStringLiteral("%1 h").arg(supplier.responseHours));
         setTableItem(m_supplierTable, row, 7, supplier.verified ? QStringLiteral("已核验") : QStringLiteral("待核验"),
                      {}, supplier.verified ? QStringLiteral("green") : QStringLiteral("orange"));
-        setTableItem(m_supplierTable, row, 8, supplier.source);
     }
     finishTableColumns(m_supplierTable);
 }
@@ -1439,20 +1784,154 @@ void MainWindow::refreshRecommendations() {
         return;
     }
     try {
-        const auto recommendations = m_service.recommendSuppliers(m_service.requireOrder(orderId));
+        const RfqOrder& project = m_service.requireOrder(orderId);
+        const auto recommendations = m_service.recommendSuppliers(project);
         for (int index = 0; index < std::min(8, static_cast<int>(recommendations.size())); ++index) {
             const SupplierRecommendation& recommendation = recommendations.at(index);
             const int row = m_recommendationTable->rowCount();
             m_recommendationTable->insertRow(row);
             setTableItem(m_recommendationTable, row, 0, QStringLiteral("#%1").arg(index + 1));
-            setTableItem(m_recommendationTable, row, 1, recommendation.supplier->name);
+            setTableItem(m_recommendationTable, row, 1, recommendation.supplier->name,
+                         recommendation.supplier->id);
             setTableItem(m_recommendationTable, row, 2, QString::number(recommendation.score, 'f', 1),
                          {}, index == 0 ? QStringLiteral("green") : QStringLiteral("blue"));
             setTableItem(m_recommendationTable, row, 3, recommendation.reasons.join(QStringLiteral(" · ")));
         }
         finishTableColumns(m_recommendationTable);
+        if (!recommendations.empty()) {
+            bool usedActualQuote = false;
+            double estimatedCostUsd = recommendations.front().supplier->baseUnitPriceUsd *
+                                      project.quantity;
+            for (const Quotation& quote : m_service.quotes()) {
+                if (quote.orderId != project.id) {
+                    continue;
+                }
+                const double actualUsd = quote.totalUsd(project.quantity);
+                if (!usedActualQuote || actualUsd < estimatedCostUsd) {
+                    estimatedCostUsd = actualUsd;
+                    usedActualQuote = true;
+                }
+            }
+            const double targetBudget = project.unitBudget * project.quantity;
+            const double estimatedCost = CurrencyConverter::fromUsd(estimatedCostUsd, project.currency);
+            const double budgetRemaining = targetBudget - estimatedCost;
+            const double remainingRate = targetBudget > 0.0
+                ? budgetRemaining / targetBudget * 100.0 : 0.0;
+            const QString costSource = usedActualQuote
+                ? QStringLiteral("当前项目实际最低报价")
+                : QStringLiteral("首选供应商参考单价（尚无报价）");
+            m_procurementAnalysis->setText(QStringLiteral(
+                "<b>%1 · 采购预算初估</b><br>"
+                "客户项目预算：%2 %3　成本依据：%4<br>"
+                "预计采购占用：%3 %5<br>"
+                "<b>预算剩余空间：%2 %6（%7%）</b><br>"
+                "<span style='color:#72839b'>这不是已经实现的利润：客户最终成交价尚未确认，且未含开模、运费、保险、关税、平台费和汇兑损益。"
+                "“报价与成本”录入实际报价后，本分析自动改用最低实际报价。</span>")
+                .arg(project.title.toHtmlEscaped())
+                .arg(QString::number(targetBudget, 'f', 2), project.currency)
+                .arg(costSource)
+                .arg(QString::number(estimatedCost, 'f', 2))
+                .arg(QString::number(budgetRemaining, 'f', 2))
+                .arg(remainingRate, 0, 'f', 1));
+        }
     } catch (const std::exception& error) {
         showError(QStringLiteral("生成供应商推荐"), error);
+    }
+}
+
+void MainWindow::refreshCandidateAnalysis() {
+    if (!m_candidateAnalysis) {
+        return;
+    }
+    if (m_selectedCandidateSupplierId.isEmpty()) {
+        m_candidateAnalysis->setHtml(QStringLiteral(
+            "<p style='color:#7889a3'>点击上方推荐供应商后，这里显示匹配分、理由、历史履约、交期和价格分析。</p>"));
+        m_requireQuoteButton->setEnabled(false);
+        m_noQuoteButton->setEnabled(false);
+        return;
+    }
+    try {
+        const QString orderId = selectedSupplierOrderId();
+        const RfqOrder& order = m_service.requireOrder(orderId);
+        const Supplier& supplier = m_service.requireSupplier(m_selectedCandidateSupplierId);
+        const auto recommendations = m_service.recommendSuppliers(order);
+        const auto recommendation = std::find_if(
+            recommendations.cbegin(), recommendations.cend(),
+            [this](const SupplierRecommendation& item) {
+                return item.supplier->id == m_selectedCandidateSupplierId;
+            });
+        if (recommendation == recommendations.cend()) {
+            throw ValidationException(QStringLiteral("所选供应商已经不在当前匹配列表。"));
+        }
+        const int availableDays = std::max(0, static_cast<int>(QDate::currentDate().daysTo(order.targetDate)));
+        const int leadGap = supplier.leadDays - availableDays;
+        QString history = supplier.historyOrders > 0
+            ? QStringLiteral("%1%（%2/%3）")
+                  .arg(supplier.onTimeRate * 100.0, 0, 'f', 1)
+                  .arg(supplier.onTimeOrders).arg(supplier.historyOrders)
+            : QStringLiteral("暂无历史记录，按中性值估算");
+        const auto decision = m_service.procurementDecisionFor(order.id, supplier.id);
+        if (decision) {
+            const int ownerIndex = m_candidateOwnerCombo->findData(decision->processOwner);
+            if (ownerIndex >= 0) m_candidateOwnerCombo->setCurrentIndex(ownerIndex);
+        }
+        m_candidateAnalysis->setHtml(QStringLiteral(
+            "<div style='line-height:150%%'><b>%1</b> · 匹配分 <b>%2</b><br>"
+            "<b>判断依据：</b>%3<br>"
+            "<b>历史履约：</b>%4；<b>常规交期：</b>%5 天（%6）；<b>起订量：</b>%7 件<br>"
+            "<b>参考单价：</b>USD %8（正式报价仍以供应商报价为准）<br>"
+            "<b>询价决策：</b>%9，流程负责人：%10</div>")
+            .arg(supplier.name.toHtmlEscaped())
+            .arg(recommendation->score, 0, 'f', 1)
+            .arg(recommendation->reasons.join(QStringLiteral("；")).toHtmlEscaped())
+            .arg(history).arg(supplier.leadDays)
+            .arg(leadGap <= 0 ? QStringLiteral("可满足目标交期")
+                              : QStringLiteral("预计晚 %1 天").arg(leadGap))
+            .arg(supplier.minQuantity)
+            .arg(supplier.baseUnitPriceUsd, 0, 'f', 2)
+            .arg(decision ? decision->quoteDecision : QStringLiteral("待确认"))
+            .arg(decision ? decision->processOwner.toHtmlEscaped() : QStringLiteral("未选择")));
+        m_requireQuoteButton->setEnabled(true);
+        m_noQuoteButton->setEnabled(true);
+    } catch (const std::exception& error) {
+        m_candidateAnalysis->setHtml(QStringLiteral("<b>供应商分析失败：</b>%1")
+                                         .arg(QString::fromUtf8(error.what()).toHtmlEscaped()));
+        m_requireQuoteButton->setEnabled(false);
+        m_noQuoteButton->setEnabled(false);
+    }
+}
+
+void MainWindow::decideCandidateQuote(bool requireQuote) {
+    if (m_selectedCandidateSupplierId.isEmpty()) {
+        QMessageBox::information(this, QStringLiteral("供应商询价决策"),
+                                 QStringLiteral("请先点击一个推荐供应商。"));
+        return;
+    }
+    const QString owner = m_candidateOwnerCombo->currentData().toString();
+    if (owner.isEmpty()) {
+        QMessageBox::information(this, QStringLiteral("流程负责人"),
+                                 QStringLiteral("请先选择内部流程负责人。"));
+        return;
+    }
+    try {
+        const QString orderId = selectedSupplierOrderId();
+        m_activeProjectId = orderId;
+        m_service.decideSupplierQuote(
+            orderId, m_selectedCandidateSupplierId, owner,
+            requireQuote ? QStringLiteral("需要报价") : QStringLiteral("不报价"));
+        refreshCandidateAnalysis();
+        if (requireQuote) {
+            for (int row = 0; row < m_quoteRows.size(); ++row) {
+                if (m_quoteRows.at(row).quote.supplierId == m_selectedCandidateSupplierId &&
+                    m_quoteRows.at(row).quote.orderId == orderId) {
+                    m_quoteTable->setCurrentCell(row, 0);
+                    return;
+                }
+            }
+            createQuote();
+        }
+    } catch (const std::exception& error) {
+        showError(QStringLiteral("保存供应商询价决策"), error);
     }
 }
 
@@ -1500,6 +1979,9 @@ void MainWindow::refreshQuotes() {
                             : analysis.quote.status == QStringLiteral("未中选") ? QStringLiteral("orange")
                             : QStringLiteral("blue"));
             setTableItem(m_quoteTable, row, 9, analysis.quote.source);
+            setTableItem(m_quoteTable, row, 10,
+                         analysis.quote.decisionOwner.isEmpty()
+                             ? QStringLiteral("待确认") : analysis.quote.decisionOwner);
         }
         finishTableColumns(m_quoteTable);
         if (m_quoteTable->rowCount() > 0) {
@@ -1546,7 +2028,7 @@ void MainWindow::refreshDelivery() {
     }
     m_deliveryTable->setRowCount(0);
     if (m_activeProjectId.isEmpty()) {
-        m_deliverySummary->setText(QStringLiteral("当前没有出口项目。请先到“项目立项”创建项目。"));
+        m_deliverySummary->setHtml(QStringLiteral("<p>当前没有出口项目。请先到“项目立项”处理询盘。</p>"));
         return;
     }
     try {
@@ -1564,8 +2046,6 @@ void MainWindow::refreshDelivery() {
             if (item.status == QStringLiteral("已完成")) ++completed;
             if (item.status == QStringLiteral("有风险") || item.status == QStringLiteral("整改中")) ++risky;
         }
-        std::sort(tasks.begin(), tasks.end(),
-                  [](const Milestone* left, const Milestone* right) { return left->dueDate < right->dueDate; });
         QString next = QStringLiteral("当前没有待执行任务，可在 AI 行动规划中生成任务。");
         if (!tasks.isEmpty()) {
             const Milestone* pending = nullptr;
@@ -1584,26 +2064,114 @@ void MainWindow::refreshDelivery() {
             }
         }
         QString supplierName = QStringLiteral("尚未选定供应商");
+        QString finalDecisionOwner = QStringLiteral("尚未完成采用/不采用决策");
+        double finalQuoteCostUsd = 0.0;
         for (const Quotation& quote : m_service.quotes()) {
             if (quote.orderId == project.id && quote.status == QStringLiteral("已中选")) {
                 try {
                     supplierName = m_service.requireSupplier(quote.supplierId).name;
                 } catch (const CraftFlowException&) {}
+                finalDecisionOwner = quote.decisionOwner.isEmpty()
+                    ? QStringLiteral("未记录") : quote.decisionOwner;
+                finalQuoteCostUsd = quote.totalUsd(project.quantity);
                 break;
             }
         }
-        m_deliverySummary->setText(QStringLiteral(
+        QStringList procurementOwners;
+        for (const ProcurementDecision& decision : m_service.procurementDecisions()) {
+            if (decision.orderId == project.id) {
+                QString supplierNameForDecision = decision.supplierId;
+                try {
+                    supplierNameForDecision = m_service.requireSupplier(decision.supplierId).name;
+                } catch (const CraftFlowException&) {}
+                procurementOwners << QStringLiteral("%1：%2（%3）")
+                                         .arg(supplierNameForDecision, decision.quoteDecision,
+                                              decision.processOwner);
+            }
+        }
+        QString procurementOwnerText = procurementOwners.isEmpty()
+            ? QStringLiteral("尚未指定") : procurementOwners.join(QStringLiteral("；"));
+        if (!finalDecisionOwner.contains(QStringLiteral("尚未"))) {
+            procurementOwnerText += QStringLiteral("；最终采用：%1").arg(finalDecisionOwner);
+        }
+        m_deliverySummary->setHtml(QStringLiteral(
             "<b>%1</b> · 产品：%2 · 数量：%3 · 目标交期：%4<br>"
-            "采购方：%5 · 国家：%6 · 当前阶段：%7<br>"
-            "项目总负责人：%8 · 已选供应商：%9<br>"
-            "产品规格：%10<br>"
-            "任务完成 %11 / %12，风险或整改 %13。%14")
+            "采购方：%5 · 国家：%6 · 当前项目阶段：%7 · 数据来源：%8<br>"
+            "<b>立项总负责人：%9</b><br>"
+            "询价流程负责人：%10<br>"
+            "最终采用流程负责人：%11 · 中选供应商：%12 · 报价总成本（USD）：%13<br>"
+            "产品与定制规格：%14<br>"
+            "任务完成 %15 / %16，风险或整改 %17。%18")
             .arg(project.title.toHtmlEscaped(), project.category, QString::number(project.quantity),
                  project.targetDate.toString(QStringLiteral("yyyy-MM-dd")),
                  project.buyer.toHtmlEscaped(), project.country.toHtmlEscaped(), project.status,
-                 project.owner.toHtmlEscaped(), supplierName.toHtmlEscaped(),
+                 project.source)
+            .arg(project.owner.toHtmlEscaped(),
+                 procurementOwners.isEmpty() ? QStringLiteral("尚未指定") :
+                                               procurementOwners.join(QStringLiteral("；")),
+                 finalDecisionOwner, supplierName.toHtmlEscaped(),
+                 finalQuoteCostUsd > 0.0 ? QString::number(finalQuoteCostUsd, 'f', 2)
+                                         : QStringLiteral("尚未形成中选报价"),
                  project.customization.toHtmlEscaped())
             .arg(completed).arg(total).arg(risky).arg(next.toHtmlEscaped()));
+
+        QStringList procurementInternalOwners;
+        QSet<QString> seenProcurementOwners;
+        QDateTime latestDecisionAt;
+        bool hasProcurementProgress = false;
+        for (const ProcurementDecision& decision : m_service.procurementDecisions()) {
+            if (decision.orderId != project.id) continue;
+            hasProcurementProgress = true;
+            if (!latestDecisionAt.isValid() || decision.updatedAt > latestDecisionAt) {
+                latestDecisionAt = decision.updatedAt;
+            }
+            if (!seenProcurementOwners.contains(decision.processOwner)) {
+                seenProcurementOwners.insert(decision.processOwner);
+                procurementInternalOwners << decision.processOwner;
+            }
+        }
+        for (const Quotation& quote : m_service.quotes()) {
+            if (quote.orderId != project.id) continue;
+            if (!quote.decisionOwner.isEmpty() && !seenProcurementOwners.contains(quote.decisionOwner)) {
+                seenProcurementOwners.insert(quote.decisionOwner);
+                procurementInternalOwners << quote.decisionOwner;
+            }
+            if (!quote.decisionOwner.isEmpty()) hasProcurementProgress = true;
+        }
+        QString procurementPartner = supplierName;
+        if (procurementPartner == QStringLiteral("尚未选定供应商")) {
+            const auto recommendations = m_service.recommendSuppliers(project);
+            procurementPartner = recommendations.empty()
+                ? QStringLiteral("尚未选择候选供应商")
+                : QStringLiteral("%1（候选）").arg(recommendations.front().supplier->name);
+        }
+        const int summaryRow = m_deliveryTable->rowCount();
+        m_deliveryTable->insertRow(summaryRow);
+        setTableItem(m_deliveryTable, summaryRow, 0, QStringLiteral("项目立项"), QStringLiteral("SUMMARY-PROJECT"));
+        setTableItem(m_deliveryTable, summaryRow, 1, QStringLiteral("—"));
+        setTableItem(m_deliveryTable, summaryRow, 2, QStringLiteral("已完成"), {}, QStringLiteral("green"));
+        setTableItem(m_deliveryTable, summaryRow, 3, project.owner);
+        setTableItem(m_deliveryTable, summaryRow, 4, project.buyer);
+        setTableItem(m_deliveryTable, summaryRow, 5, QStringLiteral("项目立项"));
+        const int procurementRow = m_deliveryTable->rowCount();
+        m_deliveryTable->insertRow(procurementRow);
+        setTableItem(m_deliveryTable, procurementRow, 0, QStringLiteral("供应商与采购"), QStringLiteral("SUMMARY-PROCUREMENT"));
+        setTableItem(m_deliveryTable, procurementRow, 1,
+                     latestDecisionAt.isValid()
+                         ? latestDecisionAt.toString(QStringLiteral("yyyy-MM-dd")) : QStringLiteral("—"));
+        setTableItem(m_deliveryTable, procurementRow, 2,
+                     finalDecisionOwner.contains(QStringLiteral("尚未"))
+                         ? (hasProcurementProgress ? QStringLiteral("进行中") : QStringLiteral("待开始"))
+                         : QStringLiteral("已完成"),
+                     {},
+                     finalDecisionOwner.contains(QStringLiteral("尚未"))
+                         ? (hasProcurementProgress ? QStringLiteral("orange") : QStringLiteral("blue"))
+                         : QStringLiteral("green"));
+        setTableItem(m_deliveryTable, procurementRow, 3,
+                     procurementInternalOwners.isEmpty()
+                         ? QStringLiteral("尚未指定") : procurementInternalOwners.join(QStringLiteral("、")));
+        setTableItem(m_deliveryTable, procurementRow, 4, procurementPartner);
+        setTableItem(m_deliveryTable, procurementRow, 5, QStringLiteral("供应商与采购"));
         for (const Milestone* task : tasks) {
             const int row = m_deliveryTable->rowCount();
             m_deliveryTable->insertRow(row);
@@ -1621,7 +2189,7 @@ void MainWindow::refreshDelivery() {
         }
         finishTableColumns(m_deliveryTable);
     } catch (const std::exception& error) {
-        m_deliverySummary->setText(QStringLiteral("读取当前项目失败。"));
+        m_deliverySummary->setHtml(QStringLiteral("<p>读取当前项目失败。</p>"));
         showError(QStringLiteral("刷新交付任务"), error);
     }
 }
@@ -1709,7 +2277,8 @@ std::optional<Quotation> quoteDialog(QWidget* parent,
                                      const std::vector<RfqOrder>& orders,
                                      const std::vector<Supplier>& suppliers,
                                      const Quotation* existing,
-                                     const QString& preferredOrderId) {
+                                     const QString& preferredOrderId,
+                                     const QString& preferredSupplierId = {}) {
     if (orders.empty() || suppliers.empty()) {
         throw ValidationException(QStringLiteral("创建报价前至少需要一个订单和一个供应商。"));
     }
@@ -1754,7 +2323,7 @@ std::optional<Quotation> quoteDialog(QWidget* parent,
     auto* status = new QComboBox;
     status->setEditable(true);
     status->addItems({QStringLiteral("已提交"), QStringLiteral("已中选"),
-                      QStringLiteral("未中选"), QStringLiteral("已撤回")});
+                      QStringLiteral("未中选"), QStringLiteral("未采用"), QStringLiteral("已撤回")});
     status->setCurrentText(existing ? existing->status : QStringLiteral("已提交"));
     form->addRow(QStringLiteral("关联订单"), order);
     form->addRow(QStringLiteral("供应商"), supplier);
@@ -1771,7 +2340,8 @@ std::optional<Quotation> quoteDialog(QWidget* parent,
     if (orderIndex >= 0) {
         order->setCurrentIndex(orderIndex);
     }
-    const int supplierIndex = supplier->findData(existing ? existing->supplierId : QString());
+    const int supplierIndex = supplier->findData(
+        existing ? existing->supplierId : preferredSupplierId);
     if (supplierIndex >= 0) {
         supplier->setCurrentIndex(supplierIndex);
     }
@@ -1798,6 +2368,7 @@ std::optional<Quotation> quoteDialog(QWidget* parent,
     result.validUntil = validUntil->date();
     result.status = status->currentText();
     result.source = existing ? existing->source : QStringLiteral("用户录入");
+    result.decisionOwner = existing ? existing->decisionOwner : QString();
     return result;
 }
 
@@ -1898,6 +2469,71 @@ void MainWindow::createOrder() {
     }
 }
 
+QString MainWindow::choosePendingInquiryForAi() {
+    QStringList labels;
+    QStringList ids;
+    for (const RfqOrder& order : m_service.orders()) {
+        labels << QStringLiteral("%1｜%2｜%3｜%4｜%5｜负责人：%6")
+                      .arg(order.status, order.id, order.projectType,
+                           order.title, order.buyer, order.owner);
+        ids << order.id;
+    }
+    if (labels.isEmpty()) {
+        QMessageBox::information(this, QStringLiteral("选择待立项询盘"),
+                                 QStringLiteral("当前没有可以选择并建立对话的项目。"));
+        return {};
+    }
+    QDialog dialog(this);
+    dialog.setWindowTitle(QStringLiteral("选择待立项询盘"));
+    dialog.setMinimumWidth(720);
+    dialog.setMinimumHeight(460);
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* label = new QLabel(QStringLiteral("滚动选择要建立新对话的项目："));
+    auto* list = new QListWidget;
+    list->addItems(labels);
+    list->setSelectionMode(QAbstractItemView::SingleSelection);
+    list->setMinimumHeight(300);
+    list->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    list->setAlternatingRowColors(true);
+    list->setStyleSheet(QStringLiteral(
+        "QListWidget {"
+        "  background:#ffffff; alternate-background-color:#f5f8fc;"
+        "  color:#1d2f49; border:1px solid #cfdbe9; border-radius:8px;"
+        "  outline:none; padding:4px; font-size:14px;"
+        "}"
+        "QListWidget::item { min-height:40px; padding:7px 10px;"
+        "  border-bottom:1px solid #e6edf5; color:#1d2f49;"
+        "}"
+        "QListWidget::item:hover { background:#eef4ff; color:#16365f; }"
+        "QListWidget::item:selected {"
+        "  background:#dbe9ff; color:#12345f; border:1px solid #8db5ee;"
+        "  border-radius:5px; font-weight:700;"
+        "}"
+        "QScrollBar:vertical { width:10px; background:#edf2f7; }"
+        "QScrollBar::handle:vertical { background:#aabed5; border-radius:5px; min-height:32px; }"));
+    const int activeIndex = ids.indexOf(m_activeProjectId);
+    list->setCurrentRow(activeIndex >= 0 ? activeIndex : 0);
+    layout->addWidget(label);
+    layout->addWidget(list, 1);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("选择并创建对话"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    QObject::connect(list, &QListWidget::itemDoubleClicked, &dialog,
+                     [&dialog](QListWidgetItem*) { dialog.accept(); });
+    layout->addWidget(buttons);
+    if (dialog.exec() != QDialog::Accepted) {
+        return {};
+    }
+    const int index = list->currentRow();
+    if (index < 0 || index >= ids.size()) {
+        return {};
+    }
+    m_activeProjectId = ids.at(index);
+    return m_activeProjectId;
+}
+
 void MainWindow::confirmSelectedInquiry() {
     const QString id = selectedId(m_orderTable);
     if (id.isEmpty()) {
@@ -1910,6 +2546,15 @@ void MainWindow::confirmSelectedInquiry() {
         if (inquiry.status != QStringLiteral("待确认询盘")) {
             QMessageBox::information(this, QStringLiteral("确认询盘"),
                                      QStringLiteral("当前选择不是“待确认询盘”，无需重复立项。"));
+            return;
+        }
+        if (inquiry.aiAssessment != QStringLiteral("建议接")) {
+            QMessageBox::information(
+                this, QStringLiteral("请先完成 AI 可接性分析"),
+                inquiry.aiAssessment.isEmpty()
+                    ? QStringLiteral("请先点击“AI 分析是否可接”。")
+                    : QStringLiteral("当前 AI 结论为“%1”：%2。请补充信息并重新分析。")
+                          .arg(inquiry.aiAssessment, inquiry.aiAssessmentReason));
             return;
         }
         if (QMessageBox::question(
@@ -1926,6 +2571,97 @@ void MainWindow::confirmSelectedInquiry() {
         refreshAll();
     } catch (const std::exception& error) {
         showError(QStringLiteral("确认询盘并立项"), error);
+    }
+}
+
+void MainWindow::analyzeSelectedInquiryWithAi() {
+    const QString id = selectedId(m_orderTable);
+    if (id.isEmpty()) {
+        QMessageBox::information(this, QStringLiteral("AI 分析询盘"),
+                                 QStringLiteral("请先选择一条待确认询盘。"));
+        return;
+    }
+    try {
+        const RfqOrder& inquiry = m_service.requireOrder(id);
+        if (inquiry.status != QStringLiteral("待确认询盘")) {
+            QMessageBox::information(this, QStringLiteral("AI 分析询盘"),
+                                     QStringLiteral("只有待确认询盘需要进行可接性分析。"));
+            return;
+        }
+        m_activeProjectId = id;
+        navigate(2);
+        if (m_navigationGroup && m_navigationGroup->button(2)) {
+            m_navigationGroup->button(2)->setChecked(true);
+        }
+        m_expertWorkspace->analyzeInquiry(id);
+    } catch (const std::exception& error) {
+        showError(QStringLiteral("AI 分析询盘"), error);
+    }
+}
+
+void MainWindow::chooseInquiryOwner() {
+    const QString id = selectedId(m_orderTable);
+    if (id.isEmpty()) {
+        return;
+    }
+    try {
+        RfqOrder inquiry = m_service.requireOrder(id);
+        if (inquiry.status != QStringLiteral("待确认询盘")) {
+            return;
+        }
+        QStringList names;
+        for (const TeamMember& member : m_service.teamMembers()) {
+            if (member.active) {
+                names << member.name + QStringLiteral(" · ") + member.role;
+            }
+        }
+        bool accepted = false;
+        const QString selected = QInputDialog::getItem(
+            this, QStringLiteral("选择立项负责人"),
+            QStringLiteral("只有启用状态的内部团队成员可以被选为立项负责人："),
+            names, 0, false, &accepted);
+        if (!accepted) {
+            return;
+        }
+        const int index = names.indexOf(selected);
+        if (index < 0) {
+            return;
+        }
+        int activeIndex = 0;
+        for (const TeamMember& member : m_service.teamMembers()) {
+            if (!member.active) {
+                continue;
+            }
+            if (activeIndex == index) {
+                inquiry.owner = member.name;
+                break;
+            }
+            ++activeIndex;
+        }
+        m_service.updateOrder(inquiry);
+        refreshOrders();
+        for (int row = 0; row < m_orderTable->rowCount(); ++row) {
+            const QTableWidgetItem* item = m_orderTable->item(row, 0);
+            if (item && item->data(Qt::UserRole).toString() == id) {
+                m_orderTable->setCurrentCell(row, 0);
+                break;
+            }
+        }
+        refreshInquiryDetail(id);
+    } catch (const std::exception& error) {
+        showError(QStringLiteral("选择立项负责人"), error);
+    }
+}
+
+void MainWindow::openSelectedProjectDelivery() {
+    const QString id = selectedId(m_orderTable);
+    if (id.isEmpty()) {
+        return;
+    }
+    m_activeProjectId = id;
+    navigate(4);
+    if (m_navigationGroup && m_navigationGroup->button(4)) {
+        m_navigationGroup->button(4)->setChecked(true);
     }
 }
 
@@ -2043,13 +2779,18 @@ void MainWindow::showSelectedSupplierDetails() {
         const int quoteCount = static_cast<int>(std::count_if(
             m_service.quotes().cbegin(), m_service.quotes().cend(),
             [&id](const Quotation& quote) { return quote.supplierId == id; }));
+        const QString historyText = supplier.historyOrders > 0
+            ? QStringLiteral("%1%（%2 / %3 单）")
+                  .arg(supplier.onTimeRate * 100.0, 0, 'f', 1)
+                  .arg(supplier.onTimeOrders).arg(supplier.historyOrders)
+            : QStringLiteral("暂无历史履约记录（0 单）");
         QMessageBox::information(this, QStringLiteral("供应商详情"),
             QStringLiteral("%1（%2）\n\n"
                            "国家：%3\n"
                            "主营/能做品类：%4\n"
                            "最小起订量：%5 件\n"
                            "常规交期：%6 天\n"
-                           "历史准时交付率：%7%\n"
+                           "历史准时交付率：%7\n"
                            "平均响应时间：%8 小时\n"
                            "资质/认证文本：%9\n"
                            "历史报价记录：%10 条\n"
@@ -2060,7 +2801,7 @@ void MainWindow::showSelectedSupplierDetails() {
                            "认证和准时率必须结合原始报告及真实履约记录核验，模拟数据不能作为真实供应商背书。")
                 .arg(supplier.name, supplier.id, supplier.country, supplier.category)
                 .arg(supplier.minQuantity).arg(supplier.leadDays)
-                .arg(supplier.onTimeRate * 100.0, 0, 'f', 1).arg(supplier.responseHours)
+                .arg(historyText).arg(supplier.responseHours)
                 .arg(supplier.certification, QString::number(quoteCount), supplier.source,
                      supplier.verified ? QStringLiteral("当前文本标记为资料已核验") : QStringLiteral("资料待核验"),
                      projectFit));
@@ -2072,7 +2813,7 @@ void MainWindow::showSelectedSupplierDetails() {
 void MainWindow::createQuote() {
     try {
         const auto quote = quoteDialog(this, m_service.orders(), m_service.suppliers(), nullptr,
-                                       selectedQuoteOrderId());
+                                       selectedQuoteOrderId(), m_selectedCandidateSupplierId);
         if (!quote) {
             return;
         }
@@ -2125,22 +2866,75 @@ void MainWindow::deleteSelectedQuote() {
     }
 }
 
+QString MainWindow::chooseProcurementDecisionOwner() {
+    QStringList labels;
+    QStringList names;
+    for (const TeamMember& member : m_service.teamMembers()) {
+        if (member.active) {
+            labels << member.name + QStringLiteral(" · ") + member.role;
+            names << member.name;
+        }
+    }
+    if (labels.isEmpty()) {
+        return {};
+    }
+    bool accepted = false;
+    const QString selected = QInputDialog::getItem(
+        this, QStringLiteral("选择采购流程负责人"),
+        QStringLiteral("采用或不采用供应商报价前，必须由一名内部流程负责人确认："),
+        labels, 0, false, &accepted);
+    if (!accepted) {
+        return {};
+    }
+    const int index = labels.indexOf(selected);
+    return index >= 0 && index < names.size() ? names.at(index) : QString();
+}
+
 void MainWindow::markSelectedQuoteWon() {
     const QString id = selectedQuoteId();
     if (id.isEmpty()) {
         QMessageBox::information(this, QStringLiteral("确认中选"), QStringLiteral("请先选择一条报价。"));
         return;
     }
+    const QString owner = chooseProcurementDecisionOwner();
+    if (owner.isEmpty()) {
+        return;
+    }
     if (QMessageBox::question(this, QStringLiteral("确认中选供应商"),
-            QStringLiteral("确认将报价 %1 设为中选吗？同一订单的其他有效报价会标记为未中选，订单状态会更新为生产中。").arg(id),
+            QStringLiteral("流程负责人 %1 确认采用报价 %2 吗？\n"
+                           "同一订单的其他有效报价会标记为未中选，项目进入生产中。").arg(owner, id),
             QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
         return;
     }
     try {
-        m_service.markQuoteWon(id);
+        m_service.markQuoteWon(id, owner);
         refreshAll();
     } catch (const std::exception& error) {
         showError(QStringLiteral("确认中选报价"), error);
+    }
+}
+
+void MainWindow::rejectSelectedQuote() {
+    const QString id = selectedQuoteId();
+    if (id.isEmpty()) {
+        QMessageBox::information(this, QStringLiteral("不采用报价"),
+                                 QStringLiteral("请先选择一条供应商报价。"));
+        return;
+    }
+    const QString owner = chooseProcurementDecisionOwner();
+    if (owner.isEmpty()) {
+        return;
+    }
+    if (QMessageBox::question(this, QStringLiteral("确认不采用"),
+            QStringLiteral("流程负责人 %1 确认不采用报价 %2 吗？").arg(owner, id),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
+        return;
+    }
+    try {
+        m_service.rejectQuote(id, owner);
+        refreshAll();
+    } catch (const std::exception& error) {
+        showError(QStringLiteral("不采用供应商报价"), error);
     }
 }
 
@@ -2242,6 +3036,11 @@ void MainWindow::editSelectedDeliveryTask() {
         QMessageBox::information(this, QStringLiteral("编辑任务"), QStringLiteral("请先选择一个任务。"));
         return;
     }
+    if (id.startsWith(QStringLiteral("SUMMARY-"))) {
+        QMessageBox::information(this, QStringLiteral("汇总行"),
+                                 QStringLiteral("“项目立项”和“供应商与采购”是汇总显示行，请在对应业务页面修改。"));
+        return;
+    }
     try {
         const auto it = std::find_if(m_service.milestones().cbegin(), m_service.milestones().cend(),
                                      [&id](const Milestone& item) { return item.id == id; });
@@ -2265,6 +3064,11 @@ void MainWindow::completeSelectedDeliveryTask() {
         QMessageBox::information(this, QStringLiteral("完成任务"), QStringLiteral("请先选择一个任务。"));
         return;
     }
+    if (id.startsWith(QStringLiteral("SUMMARY-"))) {
+        QMessageBox::information(this, QStringLiteral("汇总行"),
+                                 QStringLiteral("汇总行不能直接标记完成。"));
+        return;
+    }
     try {
         const auto it = std::find_if(m_service.milestones().cbegin(), m_service.milestones().cend(),
                                      [&id](const Milestone& item) { return item.id == id; });
@@ -2280,10 +3084,69 @@ void MainWindow::completeSelectedDeliveryTask() {
     }
 }
 
+void MainWindow::markSelectedDeliveryTaskIncomplete() {
+    const QString id = selectedDeliveryId();
+    if (id.isEmpty()) {
+        QMessageBox::information(this, QStringLiteral("标记未完成"),
+                                 QStringLiteral("请先选择一个任务。"));
+        return;
+    }
+    if (id.startsWith(QStringLiteral("SUMMARY-"))) {
+        QMessageBox::information(this, QStringLiteral("汇总行"),
+                                 QStringLiteral("汇总行不能直接标记未完成。"));
+        return;
+    }
+    try {
+        const auto it = std::find_if(m_service.milestones().cbegin(), m_service.milestones().cend(),
+                                     [&id](const Milestone& item) { return item.id == id; });
+        if (it == m_service.milestones().cend()) {
+            throw ValidationException(QStringLiteral("任务已经不存在。"));
+        }
+        Milestone updated = *it;
+        updated.status = QStringLiteral("进行中");
+        m_service.updateMilestone(updated);
+        refreshAll();
+    } catch (const std::exception& error) {
+        showError(QStringLiteral("标记任务未完成"), error);
+    }
+}
+
+void MainWindow::moveSelectedDeliveryTask(int delta) {
+    const QString id = selectedDeliveryId();
+    if (id.isEmpty()) {
+        QMessageBox::information(this, QStringLiteral("调整任务顺序"),
+                                 QStringLiteral("请先选择一个明细任务。"));
+        return;
+    }
+    if (id.startsWith(QStringLiteral("SUMMARY-"))) {
+        QMessageBox::information(this, QStringLiteral("调整任务顺序"),
+                                 QStringLiteral("项目立项和供应商与采购是固定必经阶段，始终位于任务表最前面，不能移动。"));
+        return;
+    }
+    try {
+        m_service.moveMilestone(id, delta);
+        refreshAll();
+        for (int row = 0; row < m_deliveryTable->rowCount(); ++row) {
+            const QTableWidgetItem* item = m_deliveryTable->item(row, 0);
+            if (item && item->data(Qt::UserRole).toString() == id) {
+                m_deliveryTable->setCurrentCell(row, 0);
+                break;
+            }
+        }
+    } catch (const std::exception& error) {
+        showError(QStringLiteral("调整任务顺序"), error);
+    }
+}
+
 void MainWindow::deleteSelectedDeliveryTask() {
     const QString id = selectedDeliveryId();
     if (id.isEmpty()) {
         QMessageBox::information(this, QStringLiteral("删除任务"), QStringLiteral("请先选择一个任务。"));
+        return;
+    }
+    if (id.startsWith(QStringLiteral("SUMMARY-"))) {
+        QMessageBox::information(this, QStringLiteral("汇总行"),
+                                 QStringLiteral("汇总行不能删除。"));
         return;
     }
     if (QMessageBox::question(this, QStringLiteral("删除任务"), QStringLiteral("确定删除当前任务吗？"),
@@ -2338,26 +3201,37 @@ void MainWindow::completeActiveProject() {
     }
 }
 
-void MainWindow::reopenActiveProject() {
-    if (m_activeProjectId.isEmpty()) {
-        return;
-    }
-    try {
-        RfqOrder project = m_service.requireOrder(m_activeProjectId);
-        project.status = QStringLiteral("生产中");
-        m_service.updateOrder(project);
-        refreshAll();
-    } catch (const std::exception& error) {
-        showError(QStringLiteral("重新打开项目"), error);
-    }
-}
-
 void MainWindow::runBuiltInEvaluation() {
     try {
         m_trainingPath = QDir(m_service.dataDirectory()).filePath(QStringLiteral("risk_training.csv"));
         runEvaluation(m_trainingPath);
     } catch (const std::exception& error) {
         showError(QStringLiteral("运行内置模型评测"), error);
+    }
+}
+
+void MainWindow::runMonthlySimulation() {
+    try {
+        const SimulationReport report = SimulationService::runOneMonth(m_service);
+        if (!report.primaryProjectId.isEmpty()) {
+            m_activeProjectId = report.primaryProjectId;
+        }
+        refreshAll();
+        QMessageBox::information(
+            this, QStringLiteral("月度模拟完成"),
+            QStringLiteral("批次：%1\n\n"
+                           "新询盘：%2 条\n"
+                           "完成 AI 可接性分析：%3 条\n"
+                           "确认立项：%4 个\n"
+                           "形成正式报价：%5 条\n"
+                           "生成交付任务：%6 项\n"
+                           "记录团队工作：%7 条\n\n"
+                           "可在“团队与负责人”中点击成员，查看本月具体工作记录。")
+                .arg(report.batchId).arg(report.newInquiries).arg(report.analyzedInquiries)
+                .arg(report.confirmedProjects).arg(report.quotations)
+                .arg(report.tasks).arg(report.activities));
+    } catch (const std::exception& error) {
+        showError(QStringLiteral("运行月度系统模拟"), error);
     }
 }
 

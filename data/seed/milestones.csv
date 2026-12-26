@@ -1,4 +1,4 @@
-CRAFTFLOW_V3,id,orderId,title,dueDate,status,owner,source,partner
+CRAFTFLOW_V7,id,orderId,title,dueDate,status,owner,source,partner
 MIL-001,RFQ-2027-004,礼盒结构、色卡与原创素材授权确认,2027-01-03,已完成,王若枫,课程模拟数据,Studio Lumiere
 MIL-002,RFQ-2027-004,应援棒与小卡套装打样确认,2027-01-10,进行中,小b,课程模拟数据,Quick Merch Alliance
 MIL-003,RFQ-2027-004,小卡镭射印刷与礼盒批量生产,2027-01-20,待开始,小b,课程模拟数据,Quick Merch Alliance

@@ -1,9 +1,11 @@
 #include "ui/ManagementPages.h"
 
+#include "core/ApiInquiryService.h"
 #include "core/DataImportService.h"
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -21,6 +23,8 @@
 #include <QPushButton>
 #include <QTableWidget>
 #include <QTextBrowser>
+#include <QTimer>
+#include <QUrl>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -161,10 +165,11 @@ TeamPage::TeamPage(CraftFlowService& service,
     header->addStretch();
     header->addWidget(m_capacity);
     layout->addLayout(header);
-    m_table = new QTableWidget(0, 6);
+    m_table = new QTableWidget(0, 7);
     m_table->setHorizontalHeaderLabels({
         QStringLiteral("成员"), QStringLiteral("角色"), QStringLiteral("对接 / 负责方向"),
-        QStringLiteral("负责项目"), QStringLiteral("已完成任务"), QStringLiteral("待完成任务")
+        QStringLiteral("负责项目"), QStringLiteral("已完成任务"), QStringLiteral("待完成任务"),
+        QStringLiteral("本月工作")
     });
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -178,6 +183,8 @@ TeamPage::TeamPage(CraftFlowService& service,
     m_table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
     m_table->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
     m_table->horizontalHeader()->setSectionResizeMode(4, QHeaderView::ResizeToContents);
+    m_table->horizontalHeader()->setSectionResizeMode(5, QHeaderView::ResizeToContents);
+    m_table->horizontalHeader()->setSectionResizeMode(6, QHeaderView::ResizeToContents);
     layout->addWidget(m_table, 1);
     auto* buttons = new QHBoxLayout;
     m_addButton = new QPushButton(QStringLiteral("＋ 新增成员"));
@@ -218,6 +225,14 @@ void TeamPage::reload() {
             [&member](const Milestone& item) {
                 return item.owner == member.name && item.status != QStringLiteral("已完成");
             }));
+        const QDate today = QDate::currentDate();
+        const QDate monthStart(today.year(), today.month(), 1);
+        const int monthlyActivities = static_cast<int>(std::count_if(
+            m_service.teamActivities().cbegin(), m_service.teamActivities().cend(),
+            [&member, &monthStart, &today](const TeamActivity& item) {
+                return item.memberName == member.name &&
+                       item.activityDate >= monthStart && item.activityDate <= today;
+            }));
         const int row = m_table->rowCount();
         m_table->insertRow(row);
         setCell(m_table, row, 0, member.name + (member.active ? QString() : QStringLiteral("（停用）")), member.id);
@@ -226,6 +241,7 @@ void TeamPage::reload() {
         setCell(m_table, row, 3, QString::number(projects));
         setCell(m_table, row, 4, QString::number(completedTasks));
         setCell(m_table, row, 5, QString::number(pendingTasks));
+        setCell(m_table, row, 6, QString::number(monthlyActivities));
     }
 }
 
@@ -331,15 +347,59 @@ void TeamPage::showMemberDetails() {
                            .arg(quarter.key()).arg(quarter.value().first).arg(quarter.value().second);
     }
     const double rate = total > 0 ? completed * 100.0 / total : 0.0;
-    QMessageBox::information(this, QStringLiteral("团队成员详情"),
-        QStringLiteral("%1（%2）\n\n角色：%3\n对接 / 负责方向：%4\n当前状态：%5\n\n"
-                       "负责项目：\n%6\n\n任务业绩：完成 %7 / %8（%9%），统计来自当前项目的任务状态。\n\n"
-                       "按年度和季度分类：\n%10")
-            .arg(it->name, it->id, it->role, it->specialty,
-                 it->active ? QStringLiteral("启用") : QStringLiteral("停用"),
-                 projects.isEmpty() ? QStringLiteral("暂无作为项目总负责人的项目") : projects.join('\n'))
-            .arg(completed).arg(total).arg(rate, 0, 'f', 1)
-            .arg(performance.isEmpty() ? QStringLiteral("暂无任务记录") : performance.join('\n')));
+    const QDate today = QDate::currentDate();
+    const QDate monthStart(today.year(), today.month(), 1);
+    QVector<const TeamActivity*> monthlyActivities;
+    for (const TeamActivity& activity : m_service.teamActivities()) {
+        if (activity.memberName == it->name &&
+            activity.activityDate >= monthStart && activity.activityDate <= today) {
+            monthlyActivities.push_back(&activity);
+        }
+    }
+    std::sort(monthlyActivities.begin(), monthlyActivities.end(),
+              [](const TeamActivity* left, const TeamActivity* right) {
+                  return left->activityDate < right->activityDate;
+              });
+    QString activityHtml;
+    for (const TeamActivity* activity : monthlyActivities) {
+        activityHtml += QStringLiteral(
+            "<div style='margin:8px 0;padding:9px 11px;background:#f7f9fc;"
+            "border-left:4px solid #2f6fed;border-radius:6px'>"
+            "<b>%1 · %2</b> <span style='color:#73849c'>[%3 · %4]</span><br>"
+            "%5<br><span style='color:#51647d'>%6</span> → <b>%7</b></div>")
+            .arg(activity->activityDate.toString(QStringLiteral("MM-dd")),
+                 activity->title.toHtmlEscaped(), activity->actionType.toHtmlEscaped(),
+                 activity->projectTitle.toHtmlEscaped(), activity->detail.toHtmlEscaped(),
+                 activity->detail.toHtmlEscaped(), activity->result.toHtmlEscaped());
+    }
+
+    QDialog dialog(this);
+    dialog.setWindowTitle(QStringLiteral("团队成员详情 · %1").arg(it->name));
+    dialog.resize(860, 680);
+    auto* dialogLayout = new QVBoxLayout(&dialog);
+    auto* browser = new QTextBrowser;
+    browser->setOpenExternalLinks(false);
+    browser->setHtml(QStringLiteral(
+        "<h2>%1 <span style='color:#73849c;font-size:13px'>%2</span></h2>"
+        "<p><b>角色：</b>%3　<b>对接 / 负责方向：</b>%4　<b>状态：</b>%5</p>"
+        "<p><b>负责项目：</b>%6</p>"
+        "<p><b>任务业绩：</b>完成 %7 / %8（%9%%）</p>"
+        "<p><b>年度 / 季度任务：</b>%10</p>"
+        "<h3>%11 年 %12 月工作记录（%13 条）</h3>%14")
+        .arg(it->name.toHtmlEscaped(), it->id, it->role.toHtmlEscaped(),
+             it->specialty.toHtmlEscaped(), it->active ? QStringLiteral("启用") : QStringLiteral("停用"),
+             projects.isEmpty() ? QStringLiteral("暂无") : projects.join(QStringLiteral("；")).toHtmlEscaped())
+        .arg(completed).arg(total).arg(rate, 0, 'f', 1)
+        .arg(performance.isEmpty() ? QStringLiteral("暂无") : performance.join(QStringLiteral("；")).toHtmlEscaped(),
+             QString::number(today.year()), QString::number(today.month()))
+        .arg(monthlyActivities.size())
+        .arg(activityHtml.isEmpty() ? QStringLiteral("<p style='color:#7889a3'>本月暂无活动记录。</p>") : activityHtml));
+    dialogLayout->addWidget(browser);
+    auto* close = new QDialogButtonBox(QDialogButtonBox::Close);
+    close->button(QDialogButtonBox::Close)->setText(QStringLiteral("关闭"));
+    QObject::connect(close, &QDialogButtonBox::rejected, &dialog, &QDialog::accept);
+    dialogLayout->addWidget(close);
+    dialog.exec();
 }
 
 DataImportPage::DataImportPage(CraftFlowService& service,
@@ -386,6 +446,46 @@ DataImportPage::DataImportPage(CraftFlowService& service,
     note->setWordWrap(true);
     configLayout->addWidget(note);
     root->addWidget(configPanel);
+
+    auto* apiPanel = new QFrame;
+    apiPanel->setObjectName(QStringLiteral("panel"));
+    auto* apiLayout = new QVBoxLayout(apiPanel);
+    apiLayout->setContentsMargins(18, 16, 18, 16);
+    auto* apiTitle = new QLabel(QStringLiteral("API 实时询盘连接"));
+    apiTitle->setObjectName(QStringLiteral("panelTitle"));
+    apiLayout->addWidget(apiTitle);
+    auto* apiHint = new QLabel(QStringLiteral(
+        "真实 API 必须使用 HTTPS（本机 localhost 可用 HTTP），返回 JSON 数组，或包含 inquiries/data 数组的对象。"
+        "平台授权码由平台或企业 CRM 在授权 API 后提供，不是平台登录密码；不需要认证或没有授权码时留空。"
+        "授权码只用于本次请求，不写入 CSV 或 Git。没有真实接口时可使用 mock://alibaba-inquiries 测试实时进入待确认询盘。"));
+    apiHint->setObjectName(QStringLiteral("muted"));
+    apiHint->setWordWrap(true);
+    apiLayout->addWidget(apiHint);
+    auto* apiForm = new QFormLayout;
+    m_apiUrl = new QLineEdit(QStringLiteral("mock://alibaba-inquiries"));
+    m_apiUrl->setPlaceholderText(QStringLiteral("https://api.example.com/v1/inquiries"));
+    m_apiToken = new QLineEdit;
+    m_apiToken->setEchoMode(QLineEdit::Password);
+    m_apiToken->setPlaceholderText(QStringLiteral("平台授权码（由平台提供，可不填，不会保存）"));
+    apiForm->addRow(QStringLiteral("API 地址"), m_apiUrl);
+    apiForm->addRow(QStringLiteral("平台授权码（可选）"), m_apiToken);
+    apiLayout->addLayout(apiForm);
+    auto* apiButtons = new QHBoxLayout;
+    m_apiAutoSync = new QCheckBox(QStringLiteral("每 30 秒自动同步"));
+    auto* syncButton = new QPushButton(QStringLiteral("立即测试并拉取"));
+    syncButton->setProperty("role", QStringLiteral("primary"));
+    auto* mockButton = new QPushButton(QStringLiteral("生成一条模拟 API 询盘"));
+    apiButtons->addWidget(m_apiAutoSync);
+    apiButtons->addStretch();
+    apiButtons->addWidget(mockButton);
+    apiButtons->addWidget(syncButton);
+    apiLayout->addLayout(apiButtons);
+    m_apiStatus = new QLabel(QStringLiteral("尚未连接 API。"));
+    m_apiStatus->setStyleSheet(QStringLiteral(
+        "background:#f3f7fd;color:#425d7c;border-radius:8px;padding:7px 10px;"));
+    apiLayout->addWidget(m_apiStatus);
+    root->addWidget(apiPanel);
+
     auto* resultPanel = new QFrame;
     resultPanel->setObjectName(QStringLiteral("panel"));
     auto* resultLayout = new QVBoxLayout(resultPanel);
@@ -402,6 +502,23 @@ DataImportPage::DataImportPage(CraftFlowService& service,
     connect(m_typeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, [this](int) { updateTemplateHint(); });
     connect(importButton, &QPushButton::clicked, this, [this]() { chooseAndImport(); });
+    connect(syncButton, &QPushButton::clicked, this, [this]() { syncApi(false); });
+    connect(mockButton, &QPushButton::clicked, this, [this]() {
+        m_apiUrl->setText(QStringLiteral("mock://alibaba-inquiries"));
+        syncApi(false);
+    });
+    m_apiTimer = new QTimer(this);
+    m_apiTimer->setInterval(30000);
+    connect(m_apiTimer, &QTimer::timeout, this, [this]() { syncApi(true); });
+    connect(m_apiAutoSync, &QCheckBox::toggled, this, [this](bool enabled) {
+        if (enabled) {
+            m_apiTimer->start();
+            m_apiStatus->setText(QStringLiteral("自动同步已开启，每 30 秒拉取一次。"));
+        } else {
+            m_apiTimer->stop();
+            m_apiStatus->setText(QStringLiteral("自动同步已关闭。"));
+        }
+    });
     updateTemplateHint();
 }
 
@@ -410,11 +527,13 @@ void DataImportPage::updateTemplateHint() {
     if (type == QStringLiteral("projects")) {
         m_templateHint->setText(QStringLiteral(
             "询盘模板列：source_record_id, title, buyer, country, category, quantity, unitBudget, "
-            "currency, targetDate, customization, complexity, owner, status, notes, projectType"));
+            "currency, targetDate, customization, complexity, owner, status, notes, projectType; "
+            "导入后先进入待确认询盘，AI 分析建议接后再确认立项"));
     } else if (type == QStringLiteral("suppliers")) {
         m_templateHint->setText(QStringLiteral(
-            "供应商模板列：name, country, category, minQuantity, leadDays, onTimeRate, "
-            "responseHours, baseUnitPriceUsd, certification, verified, source"));
+            "供应商模板列：name, country, category, minQuantity, leadDays, historyOrders, "
+            "onTimeOrders, responseHours, baseUnitPriceUsd, certification, verified, source；"
+            "准时率由 historyOrders 和 onTimeOrders 自动计算，0 单表示暂无历史记录"));
     } else {
         m_templateHint->setText(QStringLiteral(
             "报价模板列：orderId, supplierId, unitPrice, currency, leadDays, minQuantity, "
@@ -466,6 +585,39 @@ void DataImportPage::chooseAndImport() {
         m_result->setHtml(QStringLiteral("<b style='color:#c94141'>导入失败</b><br>%1")
                               .arg((known ? known->userMessage() : QString::fromUtf8(error.what())).toHtmlEscaped()));
     }
+}
+
+void DataImportPage::syncApi(bool silent) {
+    if (m_apiSyncing) {
+        return;
+    }
+    m_apiSyncing = true;
+    m_apiStatus->setText(QStringLiteral("正在连接 API…"));
+    QCoreApplication::processEvents();
+    try {
+        const ApiSyncResult result = ApiInquiryService::fetchInquiries(
+            QUrl(m_apiUrl->text().trimmed()), m_apiToken->text(), m_service);
+        const QString importedText = result.imported.summary();
+        m_apiStatus->setText(QStringLiteral("同步成功：导入 %1 条，跳过 %2 条。")
+                                 .arg(result.imported.importedRows)
+                                 .arg(result.imported.skippedRows));
+        m_result->setHtml(QStringLiteral(
+            "<b>%1</b><br><br>%2<br><br>%3")
+            .arg(result.simulated ? QStringLiteral("模拟 API 询盘已接收")
+                                  : QStringLiteral("真实 API 询盘拉取完成"),
+                 result.message.toHtmlEscaped(),
+                 importedText.toHtmlEscaped().replace('\n', QStringLiteral("<br>"))));
+        if (m_importedCallback) {
+            m_importedCallback();
+        }
+    } catch (const std::exception& error) {
+        const QString message = QString::fromUtf8(error.what());
+        m_apiStatus->setText(QStringLiteral("API 同步失败：%1").arg(message));
+        if (!silent) {
+            QMessageBox::warning(this, QStringLiteral("API 实时同步"), message);
+        }
+    }
+    m_apiSyncing = false;
 }
 
 } // namespace craftflow::ui
