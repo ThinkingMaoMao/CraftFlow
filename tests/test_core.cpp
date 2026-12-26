@@ -46,6 +46,7 @@ RfqOrder sampleOrder() {
     order.targetDate = QDate::currentDate().addDays(30);
     order.customization = QStringLiteral("透明灯罩、双色灯光、私模手柄和定制挂绳");
     order.complexity = 3;
+    order.owner = QStringLiteral("王若枫");
     return order;
 }
 
@@ -91,6 +92,11 @@ int main() {
         CraftFlowService service(std::move(repository));
         service.load();
 
+        TeamMember owner;
+        owner.name = QStringLiteral("王若枫");
+        owner.role = QStringLiteral("项目负责人");
+        owner.specialty = QStringLiteral("采购与项目协同");
+        service.addTeamMember(owner);
         const QString orderId = service.addOrder(sampleOrder());
         const QString supplierId = service.addSupplier(sampleSupplier());
         Quotation quote;
@@ -106,7 +112,8 @@ int main() {
         milestone.orderId = orderId;
         milestone.title = QStringLiteral("打样确认");
         milestone.dueDate = QDate::currentDate().addDays(8);
-        milestone.owner = QStringLiteral("Test Owner");
+        milestone.owner = QStringLiteral("王若枫");
+        milestone.partner = QStringLiteral("Test Supplier");
         service.addMilestone(milestone);
         TeamMember collaborator;
         collaborator.name = QStringLiteral("陈凌霄");
@@ -131,7 +138,7 @@ int main() {
         expect(reloaded.quotes().size() == 1 && reloaded.quotes().front().id == quoteId,
                "Quote was not persisted");
         expect(reloaded.milestones().size() == 1, "Milestone was not persisted");
-        expect(reloaded.teamMembers().size() == 2, "Team members were not persisted");
+        expect(reloaded.teamMembers().size() == 3, "Team members were not persisted");
         expect(reloaded.expertSessions().size() == 1, "Expert sessions were not persisted");
         expect(reloaded.expertMessages().size() == 1, "Expert chat messages were not persisted");
 

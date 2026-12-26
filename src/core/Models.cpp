@@ -62,6 +62,11 @@ void RfqOrder::validate() const {
     if (owner.trimmed().isEmpty() || source.trimmed().isEmpty()) {
         throw ValidationException(QStringLiteral("订单必须填写负责人和数据来源。"));
     }
+    if (projectType != QStringLiteral("客户询盘型") &&
+        projectType != QStringLiteral("主动市场开发型") &&
+        projectType != QStringLiteral("老客户返单型")) {
+        throw ValidationException(QStringLiteral("未知的项目类型：%1").arg(projectType));
+    }
 }
 
 void Supplier::validate() const {

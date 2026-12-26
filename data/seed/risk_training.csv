@@ -1,4 +1,4 @@
-CRAFTFLOW_V2,leadGapDays,complexity,supplierOnTimeRate,quantityMoqRatio,delayed
+CRAFTFLOW_V3,leadGapDays,complexity,supplierOnTimeRate,quantityMoqRatio,delayed
 18,5,0.72,0.65,1
 15,4,0.78,0.80,1
 12,4,0.80,0.90,1

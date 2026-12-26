@@ -352,7 +352,7 @@ DataImportPage::DataImportPage(CraftFlowService& service,
     root->setSpacing(14);
     root->addWidget(introBanner(
         QStringLiteral("数据来源与导入 · 模拟数据可演示，真实数据可追溯"),
-        QStringLiteral("系统自带课程模拟数据；这里可以导入用户有权使用的阿里国际站询盘导出、CRM 项目、供应商档案和供应商报价 CSV。导入前先识别来源，导入后保留来源标签，不会覆盖已有模拟数据。")));
+        QStringLiteral("系统自带课程模拟的客户询盘、供应商和报价；这里可以导入用户有权使用的阿里国际站询盘导出、CRM 项目、供应商档案和供应商报价 CSV。导入的客户询盘会先进入“待确认询盘”，负责人确认后再转为正式客户询盘型项目；模拟数据和真实导入数据分别保留来源标签。")));
     auto* configPanel = new QFrame;
     configPanel->setObjectName(QStringLiteral("panel"));
     auto* configLayout = new QVBoxLayout(configPanel);
@@ -410,7 +410,7 @@ void DataImportPage::updateTemplateHint() {
     if (type == QStringLiteral("projects")) {
         m_templateHint->setText(QStringLiteral(
             "询盘模板列：source_record_id, title, buyer, country, category, quantity, unitBudget, "
-            "currency, targetDate, customization, complexity, owner, status, notes"));
+            "currency, targetDate, customization, complexity, owner, status, notes, projectType"));
     } else if (type == QStringLiteral("suppliers")) {
         m_templateHint->setText(QStringLiteral(
             "供应商模板列：name, country, category, minQuantity, leadDays, onTimeRate, "

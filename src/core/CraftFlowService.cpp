@@ -61,6 +61,7 @@ void CraftFlowService::validateData() const {
     QSet<QString> quoteIds;
     QSet<QString> milestoneIds;
     QSet<QString> memberIds;
+    QSet<QString> memberNames;
     QSet<QString> sessionIds;
     QSet<QString> messageIds;
     for (const RfqOrder& order : m_orders) {
@@ -110,6 +111,7 @@ void CraftFlowService::validateData() const {
             throw ImportException(QStringLiteral("团队成员编号重复：%1").arg(member.id));
         }
         memberIds.insert(member.id);
+        memberNames.insert(member.name);
         member.validate();
         if (member.active) {
             ++activeMembers;
@@ -117,6 +119,18 @@ void CraftFlowService::validateData() const {
     }
     if (activeMembers == 0) {
         throw ImportException(QStringLiteral("协作团队至少需要一名启用状态的成员。"));
+    }
+    for (const RfqOrder& order : m_orders) {
+        if (!memberNames.contains(order.owner)) {
+            throw ImportException(QStringLiteral("项目 %1 的总负责人“%2”不是内部团队成员。")
+                                      .arg(order.id, order.owner));
+        }
+    }
+    for (const Milestone& milestone : m_milestones) {
+        if (!memberNames.contains(milestone.owner)) {
+            throw ImportException(QStringLiteral("任务 %1 的负责人“%2”不是内部团队成员；供应商和外部机构只能作为协作方。")
+                                      .arg(milestone.id, milestone.owner));
+        }
     }
     for (const ExpertSession& session : m_expertSessions) {
         if (sessionIds.contains(session.id)) {

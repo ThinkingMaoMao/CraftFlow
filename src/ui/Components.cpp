@@ -102,9 +102,9 @@ void RiskDonutWidget::paintEvent(QPaintEvent*) {
     captionFont.setPixelSize(12);
     painter.setFont(captionFont);
     painter.setPen(QColor("#7b8ba4"));
-    painter.drawText(circle.adjusted(0, 36, 0, 36), Qt::AlignCenter, QStringLiteral("报价组合"));
+    painter.drawText(circle.adjusted(0, 36, 0, 36), Qt::AlignCenter, QStringLiteral("延期风险报价"));
 
-    const QStringList labels = {QStringLiteral("低风险"), QStringLiteral("中风险"), QStringLiteral("高风险")};
+    const QStringList labels = {QStringLiteral("低延期"), QStringLiteral("中延期"), QStringLiteral("高延期")};
     const int legendY = height() - 20;
     const int itemWidth = width() / 3;
     for (int i = 0; i < 3; ++i) {

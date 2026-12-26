@@ -58,7 +58,8 @@ struct RfqOrder {
     QDate targetDate;
     QString customization;
     int complexity = 1;
-    QString status = QStringLiteral("项目立项");
+    QString status = QStringLiteral("待确认询盘");
+    QString projectType = QStringLiteral("客户询盘型");
     QString owner = QStringLiteral("待分配");
     QString source = QStringLiteral("用户录入");
     QString sourceRecordId;
@@ -109,6 +110,7 @@ struct Milestone {
     QString status = QStringLiteral("待开始");
     QString owner;
     QString source = QStringLiteral("人工创建");
+    QString partner;
 
     void validate() const;
 };

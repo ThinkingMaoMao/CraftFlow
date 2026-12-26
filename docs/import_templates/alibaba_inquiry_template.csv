@@ -1,1 +1,1 @@
-source_record_id,title,buyer,country,category,quantity,unitBudget,currency,targetDate,customization,complexity,owner,status,notes
+source_record_id,title,buyer,country,category,quantity,unitBudget,currency,targetDate,customization,complexity,owner,status,notes,projectType

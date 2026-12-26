@@ -1,4 +1,4 @@
-CRAFTFLOW_V2,id,orderId,supplierId,unitPrice,currency,leadDays,minQuantity,incoterm,validUntil,status,source
+CRAFTFLOW_V3,id,orderId,supplierId,unitPrice,currency,leadDays,minQuantity,incoterm,validUntil,status,source
 QUO-001,RFQ-2027-001,SUP-001,7.80,USD,18,500,FOB,2027-01-08,已提交,课程模拟数据
 QUO-002,RFQ-2027-001,SUP-003,9.90,USD,27,300,CIF,2027-01-10,已提交,课程模拟数据
 QUO-003,RFQ-2027-002,SUP-002,0.58,USD,22,1000,EXW,2027-01-05,已提交,课程模拟数据

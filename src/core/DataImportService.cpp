@@ -140,11 +140,22 @@ ImportResult DataImportService::importProjects(const QString& path,
             order.complexity = field(row, headers, QStringLiteral("complexity")).toInt(&okComplexity);
             order.status = field(row, headers, QStringLiteral("status"));
             if (order.status.isEmpty()) {
-                order.status = QStringLiteral("待报价");
+                order.status = QStringLiteral("待确认询盘");
             }
             order.owner = field(row, headers, QStringLiteral("owner"));
             order.notes = field(row, headers, QStringLiteral("notes"));
             order.source = sourceLabel;
+            order.projectType = field(row, headers, QStringLiteral("projectType"));
+            if (order.projectType.isEmpty()) {
+                order.projectType = QStringLiteral("客户询盘型");
+            }
+            const bool ownerIsMember = std::any_of(
+                service.teamMembers().cbegin(), service.teamMembers().cend(),
+                [&order](const TeamMember& member) { return member.name == order.owner; });
+            if (!ownerIsMember) {
+                throw ValidationException(QStringLiteral("项目负责人“%1”不是内部团队成员。")
+                                              .arg(order.owner));
+            }
             if (order.title.trimmed().isEmpty() || order.buyer.trimmed().isEmpty()) {
                 throw ValidationException(
                     QStringLiteral("表头或字段错位：title/buyer 为空（本行读到 %1 列，表头 %2 列）。")

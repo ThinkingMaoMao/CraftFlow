@@ -112,6 +112,7 @@ private:
     QString selectedDeliveryId() const;
 
     void createOrder();
+    void confirmSelectedInquiry();
     void editSelectedOrder();
     void deleteSelectedOrder();
     void createSupplier();
