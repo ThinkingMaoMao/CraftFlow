@@ -67,5 +67,5 @@ private:
     QString activeSessionId() const;
 };
 
-} // namespace craftflow::ui
+}
 

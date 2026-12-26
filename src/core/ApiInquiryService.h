@@ -21,5 +21,5 @@ public:
     static ApiSyncResult simulateInquiry(CraftFlowService& service);
 };
 
-} // namespace craftflow
+}
 

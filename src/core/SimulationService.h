@@ -22,5 +22,5 @@ public:
     static SimulationReport runOneMonth(CraftFlowService& service);
 };
 
-} // namespace craftflow
+}
 

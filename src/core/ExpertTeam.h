@@ -103,5 +103,5 @@ private:
 
 QString expertDomainLabel(ExpertDomain domain);
 
-} // namespace craftflow
+}
 

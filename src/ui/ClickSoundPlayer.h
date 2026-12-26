@@ -25,5 +25,5 @@ private:
     static bool ensureSoundFile(const QString& filePath);
 };
 
-} // namespace craftflow::ui
+}
 

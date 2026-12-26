@@ -128,7 +128,7 @@ std::optional<TeamMember> runMemberDialog(QWidget* parent, const TeamMember* exi
     return member;
 }
 
-} // namespace
+}
 
 ExpertWorkspace::ExpertWorkspace(CraftFlowService& service,
                                  std::function<QString()> createProjectCallback,
@@ -1048,5 +1048,5 @@ void ExpertWorkspace::generateActionPlan() {
     }
 }
 
-} // namespace craftflow::ui
+}
 

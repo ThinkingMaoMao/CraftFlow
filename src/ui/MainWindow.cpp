@@ -682,7 +682,7 @@ std::optional<Supplier> supplierDialog(QWidget* parent, const Supplier* existing
     return supplier;
 }
 
-} // namespace
+}
 
 MainWindow::MainWindow(FileRepository repository, QWidget* parent)
     : QMainWindow(parent), m_service(std::move(repository)) {
@@ -3074,7 +3074,7 @@ std::optional<Milestone> milestoneDialog(QWidget* parent,
     return result;
 }
 
-} // namespace
+}
 
 void MainWindow::createOrder() {
     try {
@@ -3982,7 +3982,7 @@ void MainWindow::showError(const QString& operation, const std::exception& error
     QMessageBox::critical(this, operation, message);
 }
 
-} // namespace craftflow::ui
+}
 
 
 

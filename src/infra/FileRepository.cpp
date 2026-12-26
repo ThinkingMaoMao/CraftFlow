@@ -52,7 +52,7 @@ QDate parseDate(const QString& value, const QString& field, int line) {
     return result;
 }
 
-} // namespace
+}
 
 FileRepository::FileRepository(QString dataDirectory, QString seedDirectory)
     : m_dataDirectory(std::move(dataDirectory)), m_seedDirectory(std::move(seedDirectory)) {}
@@ -629,5 +629,5 @@ void FileRepository::saveTeamActivities(const std::vector<TeamActivity>& activit
                QStringLiteral("detail"), QStringLiteral("result")}, rows);
 }
 
-} // namespace craftflow
+}
 

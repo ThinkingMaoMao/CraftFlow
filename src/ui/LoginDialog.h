@@ -40,5 +40,5 @@ private:
     void validateInputsLive();
 };
 
-} // namespace craftflow::ui
+}
 

@@ -80,7 +80,7 @@ std::vector<TrainingRecord> trainingData() {
     return data;
 }
 
-} // namespace
+}
 
 int main() {
     try {

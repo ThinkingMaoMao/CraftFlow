@@ -91,5 +91,5 @@ private:
     static QStringList supplierReasons(const RfqOrder& order, const Supplier& supplier);
 };
 
-} // namespace craftflow
+}
 

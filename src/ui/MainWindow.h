@@ -187,5 +187,5 @@ private:
     void showError(const QString& operation, const std::exception& error);
 };
 
-} // namespace craftflow::ui
+}
 

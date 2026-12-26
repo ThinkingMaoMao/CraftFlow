@@ -25,4 +25,4 @@ inline void installLightPalette() {
     QApplication::setWindowIcon(QIcon(QStringLiteral(":/ui/mark.svg")));
 }
 
-} // namespace craftflow::ui
+}

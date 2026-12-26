@@ -923,5 +923,5 @@ int CraftFlowService::highRiskQuoteCount() const {
     return count;
 }
 
-} // namespace craftflow
+}
 

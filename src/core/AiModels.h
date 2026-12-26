@@ -55,5 +55,5 @@ public:
                                      NaiveBayesRiskPredictor& trainedModel);
 };
 
-} // namespace craftflow
+}
 

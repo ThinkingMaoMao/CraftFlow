@@ -39,7 +39,7 @@ ExpertOpinion makeOpinion(const ExpertAdvisor& advisor, QString content) {
     return {advisor.expertName(), advisor.expertName(), advisor.role(), advisor.badge(), std::move(content)};
 }
 
-} // namespace
+}
 
 ExpertDomain FinanceExpert::domain() const { return ExpertDomain::Finance; }
 QString FinanceExpert::expertName() const { return QStringLiteral("财务专家"); }
@@ -359,5 +359,5 @@ QString expertDomainLabel(ExpertDomain domain) {
     return QStringLiteral("自动组队");
 }
 
-} // namespace craftflow
+}
 

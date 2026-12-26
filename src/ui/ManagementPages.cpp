@@ -176,7 +176,7 @@ std::optional<TeamMember> memberDialog(QWidget* parent, const TeamMember* existi
     return member;
 }
 
-} // namespace
+}
 
 TeamPage::TeamPage(CraftFlowService& service,
                    std::function<void()> changedCallback,
@@ -702,5 +702,5 @@ void DataImportPage::syncApi(bool silent) {
     m_apiSyncing = false;
 }
 
-} // namespace craftflow::ui
+}
 

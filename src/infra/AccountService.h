@@ -32,5 +32,5 @@ private:
     static QString passwordHash(const QString& password);
 };
 
-} // namespace craftflow
+}
 

@@ -54,5 +54,5 @@ private:
 QLabel* makePill(const QString& text, const QString& tone = QStringLiteral("neutral"));
 QString riskTone(int riskLevel);
 
-} // namespace craftflow::ui
+}
 

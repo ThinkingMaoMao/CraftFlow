@@ -53,7 +53,7 @@ QString encodeField(QString text) {
     return text;
 }
 
-} // namespace
+}
 
 AccountService::AccountService(QString filePath) : m_filePath(std::move(filePath)) {
     load();
@@ -167,5 +167,5 @@ void AccountService::registerAccount(const QString& username, const QString& pas
 
 int AccountService::accountCount() const { return static_cast<int>(m_accounts.size()); }
 
-} // namespace craftflow
+}
 

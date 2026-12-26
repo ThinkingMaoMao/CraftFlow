@@ -57,7 +57,7 @@ RfqOrder inquiryFromJson(const QJsonObject& object,
     return order;
 }
 
-} // namespace
+}
 
 ApiSyncResult ApiInquiryService::simulateInquiry(CraftFlowService& service) {
     ApiSyncResult result;
@@ -226,5 +226,5 @@ ApiSyncResult ApiInquiryService::fetchInquiries(const QUrl& url,
     return result;
 }
 
-} // namespace craftflow
+}
 

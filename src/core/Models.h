@@ -237,5 +237,5 @@ struct EvaluationReport {
 QString riskLevelText(RiskLevel level);
 QString money(double value, const QString& currency = QStringLiteral("USD"));
 
-} // namespace craftflow
+}
 

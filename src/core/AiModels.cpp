@@ -35,7 +35,7 @@ RiskLevel levelFromProbability(double probability) {
     return RiskLevel::Low;
 }
 
-} // namespace
+}
 
 QString RuleRiskPredictor::displayName() const { return QStringLiteral("透明规则基线"); }
 bool RuleRiskPredictor::isReady() const { return true; }
@@ -239,5 +239,5 @@ EvaluationReport DatasetEvaluator::evaluate(const std::vector<TrainingRecord>& r
     return report;
 }
 
-} // namespace craftflow
+}
 

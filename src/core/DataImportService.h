@@ -32,5 +32,5 @@ private:
     static QString field(const QStringList& row, const QStringList& headers, const QString& name);
 };
 
-} // namespace craftflow
+}
 

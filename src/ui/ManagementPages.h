@@ -63,5 +63,5 @@ private:
     void syncApi(bool silent);
 };
 
-} // namespace craftflow::ui
+}
 

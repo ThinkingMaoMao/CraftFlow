@@ -39,7 +39,7 @@ std::filesystem::path nativePath(const QString& path) {
     return std::filesystem::path(QDir::cleanPath(path).toStdWString());
 }
 
-} // namespace
+}
 
 ClickSoundPlayer::ClickSoundPlayer(const QString& dataDirectory, QObject* parent)
     : QObject(parent) {
@@ -152,5 +152,5 @@ bool ClickSoundPlayer::eventFilter(QObject* watched, QEvent* event) {
     return QObject::eventFilter(watched, event);
 }
 
-} // namespace craftflow::ui
+}
 

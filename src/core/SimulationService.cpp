@@ -43,7 +43,7 @@ void addActivity(CraftFlowService& service,
     ++report.activities;
 }
 
-} // namespace
+}
 
 SimulationReport SimulationService::runOneMonth(CraftFlowService& service) {
     std::random_device device;
@@ -296,5 +296,5 @@ SimulationReport SimulationService::runOneMonth(CraftFlowService& service) {
     return report;
 }
 
-} // namespace craftflow
+}
 

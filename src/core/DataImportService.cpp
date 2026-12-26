@@ -299,5 +299,5 @@ ImportResult DataImportService::importQuotes(const QString& path,
     return result;
 }
 
-} // namespace craftflow
+}
 

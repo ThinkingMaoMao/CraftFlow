@@ -31,7 +31,7 @@ QColor toneColor(const QString& tone) {
     return QColor("#2E60E8");
 }
 
-} // namespace
+}
 
 StatCard::StatCard(const QString& title, QWidget* parent) : QFrame(parent) {
     setObjectName(QStringLiteral("statCard"));
@@ -297,5 +297,5 @@ QString riskTone(int riskLevel) {
     return QStringLiteral("green");
 }
 
-} // namespace craftflow::ui
+}
 

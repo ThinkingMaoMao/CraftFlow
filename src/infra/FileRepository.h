@@ -48,5 +48,5 @@ private:
     static std::vector<QStringList> parseCsv(const QString& content, const QString& path);
 };
 
-} // namespace craftflow
+}
 

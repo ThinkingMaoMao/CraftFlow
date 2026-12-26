@@ -332,5 +332,5 @@ void LoginDialog::registerAccount() {
     }
 }
 
-} // namespace craftflow::ui
+}
 
