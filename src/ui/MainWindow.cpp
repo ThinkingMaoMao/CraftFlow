@@ -1,6 +1,7 @@
 #include "ui/MainWindow.h"
 
 #include "ui/Components.h"
+#include "ui/ExpertDialog.h"
 
 #include <QApplication>
 #include <QButtonGroup>
@@ -410,6 +411,7 @@ void MainWindow::buildMenus() {
         QMessageBox::about(this, QStringLiteral("关于 CraftFlow"),
             QStringLiteral("<h2>CraftFlow 0.1</h2>"
                            "<p>面向演唱会应援棒、照片小卡和派对用品跨境定制业务的 AI 订单协同与交付系统。</p>"
+                           "<p>支持 1–10 人共享项目协作，并可开启财务、采购、选品、合规专家会诊。</p>"
                            "<p>数据使用版本化 CSV 与 C++ 文件流持久化；风险模型完全离线运行。</p>"
                            "<p>课程项目 · 两人协作版</p>"));
     });
@@ -482,10 +484,13 @@ void MainWindow::buildInterface() {
     headingLayout->addWidget(m_pageSubtitle);
     topbarLayout->addLayout(headingLayout);
     topbarLayout->addStretch();
+    auto* expertButton = makeButton(QStringLiteral("AI 专家会诊"), QStringLiteral("accent"));
     auto* validateButton = makeButton(QStringLiteral("数据校验"));
     auto* refreshButton = makeButton(QStringLiteral("刷新"), QStringLiteral("primary"));
+    connect(expertButton, &QPushButton::clicked, this, [this]() { openExpertDialog(); });
     connect(validateButton, &QPushButton::clicked, this, [this]() { validateStoredData(); });
     connect(refreshButton, &QPushButton::clicked, this, [this]() { refreshAll(); });
+    topbarLayout->addWidget(expertButton);
     topbarLayout->addWidget(validateButton);
     topbarLayout->addWidget(refreshButton);
     workspaceLayout->addWidget(topbar);
@@ -1771,6 +1776,12 @@ void MainWindow::runEvaluation(const QString& path) {
     QMessageBox::information(this, QStringLiteral("模型评测完成"),
         QStringLiteral("已完成训练与独立测试集评测。\n朴素贝叶斯准确率：%1%\n现在可在“报价与协同”页选择朴素贝叶斯模型。")
             .arg(m_lastReport.bayesMetrics.accuracy() * 100.0, 0, 'f', 1));
+}
+
+void MainWindow::openExpertDialog() {
+    ExpertDialog dialog(m_service, this);
+    dialog.exec();
+    refreshAll();
 }
 
 void MainWindow::validateStoredData() {

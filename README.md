@@ -18,6 +18,8 @@ CraftFlow 是一个使用 C++17、面向对象方法、Qt 6 Widgets 和文件持
 - **供应商发现**：供应商档案增删改查；按订单计算可解释匹配分，展示定制能力、起订量、准时率、交期、响应时间和资质核验情况。
 - **报价与协同**：多币种报价统一折算美元；综合匹配能力、风险、成本和交期给出推荐分；支持确认中选和交付里程碑增删改查。
 - **智能评测室**：使用固定随机种子进行 80% 训练 / 20% 测试切分，对比透明规则基线与朴素贝叶斯模型，展示准确率、精确率、召回率、F1 和混淆矩阵。
+- **AI 专家团队会诊**：财务、采购、选品、合规四类专家读取当前订单、报价、供应商和里程碑数据，分别输出结论，再由项目协调员形成行动顺序。
+- **1–10 人共享项目团队**：在专家会诊对话框左侧管理协作成员、角色、负责方向和启用状态；最多 10 人、至少保留 1 名启用成员，并持久化到 `team_members.csv`。
 - **风险模型解释**：每条预测显示延期概率、风险等级、关键原因和人工协同建议，系统不会自动修改业务数据。
 - **文件持久化**：订单、供应商、报价、里程碑使用带版本标识的 CSV 和 C++ `std::ifstream` / `std::ofstream` 保存。
 - **异常与恢复**：处理非法输入、文件打开或写入失败、CSV 格式错误、引用缺失、模型未训练、模型字段越界等问题；保存时先生成临时文件并保留 `.bak` 备份。
@@ -88,7 +90,8 @@ build\cmake-release\bin\Release\CraftFlow.exe
 5. 选择报价后查看模型解释；点击“确认中选”会更新订单状态和其他报价状态。
 6. 在协同页面新增、编辑或完成打样、生产、质检、运输等交付里程碑。
 7. 在“智能评测室”点击“使用内置数据评测”，或导入符合格式的带标签 CSV。
-8. 通过“文件 → 数据校验”检查数据关系和字段；通过“文件 → 打开数据目录”查看持久化文件。
+8. 点击窗口右上角“AI 专家会诊”，在左侧维护 1–10 人协作团队，在右侧选择自动组队或指定财务、采购、选品、合规专家分析当前项目。
+9. 通过“文件 → 数据校验”检查数据关系和字段；通过“文件 → 打开数据目录”查看持久化文件。
 
 ## 四、数据目录
 
@@ -101,6 +104,7 @@ data\runtime\orders.csv
 data\runtime\suppliers.csv
 data\runtime\quotes.csv
 data\runtime\milestones.csv
+data\runtime\team_members.csv
 data\runtime\risk_training.csv
 ```
 
@@ -123,14 +127,18 @@ data\runtime\risk_training.csv
 | `Supplier` | 表示供应商能力、交期和履约档案 |
 | `Quotation` | 表示报价并计算订单总成本 |
 | `Milestone` | 表示打样、生产、质检、运输等交付节点 |
+| `TeamMember` | 表示 1–10 人共享项目中的成员、角色与负责方向 |
 | `RiskPredictor` | 风险预测抽象接口 |
 | `RuleRiskPredictor` | 透明规则基线 |
 | `NaiveBayesRiskPredictor` | 训练和运行朴素贝叶斯分类器 |
 | `DatasetEvaluator` | 固定划分训练集和测试集并计算指标 |
+| `ExpertAdvisor` 及具体专家 | 财务、采购、选品、合规和协调专家的多态分析接口与实现 |
+| `ExpertTeamEngine` | 根据问题自动选择或指定专家，并汇总专家会诊结果 |
 | `SupplierRecommendation` | 封装供应商匹配结果和理由 |
 | `CraftFlowService` | 协调订单、供应商、报价和里程碑业务规则 |
 | `FileRepository` | 使用文件流加载、校验、备份和保存数据 |
 | `MainWindow` | 组织业务页面，不包含底层文件格式实现 |
+| `ExpertDialog` | 专家会诊对话、团队名单维护和本地分析结果展示 |
 | `FileRepository` 的 CSV 错误处理 | 对列数、字段类型、日期、币种、引用关系和越界值显式检查 |
 
 继承与多态的实际调用关系：
@@ -176,6 +184,8 @@ RiskResult result = predictor->predict(order, quote, supplier);
 
 该结果说明在小规模教学数据上规则基线仍然有竞争力。系统保留这一对照，用于讨论数据规模、特征表达和模型选择的限制。
 
+![AI 专家团队会诊](docs/screenshots/05-expert-team.png)
+
 ## 八、课程要求对应
 
 | 课程要求 | 实现位置 |
@@ -205,4 +215,6 @@ CraftFlow/
 ```
 
 第三方依赖只有官方 Qt 6 基础模块和 MSVC 运行库。项目没有下载或复制来源不明的 GitHub 算法、界面模板或可执行文件。
+
+专家团队结构化提示流程参考了 Microsoft Prompt Flow（MIT）的公开设计思想；核查记录、固定提交和许可证哈希见 [docs/OPEN_SOURCE_RESOURCES.md](docs/OPEN_SOURCE_RESOURCES.md)。没有复制或执行该仓库代码，专家逻辑和中文提示均为本项目原创实现。
 

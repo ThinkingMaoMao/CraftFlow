@@ -111,6 +111,18 @@ void Milestone::validate() const {
     }
 }
 
+void TeamMember::validate() const {
+    if (id.trimmed().isEmpty() || name.trimmed().isEmpty()) {
+        throw ValidationException(QStringLiteral("团队成员编号和姓名不能为空。"));
+    }
+    if (role.trimmed().isEmpty() || specialty.trimmed().isEmpty()) {
+        throw ValidationException(QStringLiteral("团队成员的角色和负责方向不能为空。"));
+    }
+    if (name.size() > 40 || role.size() > 50 || specialty.size() > 100) {
+        throw ValidationException(QStringLiteral("团队成员字段长度超出允许范围。"));
+    }
+}
+
 int ModelMetrics::correct() const { return truePositive + trueNegative; }
 int ModelMetrics::total() const { return truePositive + trueNegative + falsePositive + falseNegative; }
 double ModelMetrics::accuracy() const { return total() ? static_cast<double>(correct()) / total() : 0.0; }

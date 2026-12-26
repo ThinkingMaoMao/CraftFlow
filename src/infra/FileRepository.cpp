@@ -74,6 +74,7 @@ void FileRepository::seedIfMissing() {
             QStringLiteral("suppliers.csv"),
             QStringLiteral("quotes.csv"),
             QStringLiteral("milestones.csv"),
+            QStringLiteral("team_members.csv"),
             QStringLiteral("risk_training.csv")
         };
         for (const QString& name : names) {
@@ -346,6 +347,27 @@ std::vector<Milestone> FileRepository::loadMilestones() const {
     return result;
 }
 
+std::vector<TeamMember> FileRepository::loadTeamMembers() const {
+    const auto rows = readRows(filePath(QStringLiteral("team_members.csv")), 5);
+    std::vector<TeamMember> result;
+    result.reserve(rows.size());
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        TeamMember member;
+        member.id = valueOrEmpty(rows[i], 0);
+        member.name = valueOrEmpty(rows[i], 1);
+        member.role = valueOrEmpty(rows[i], 2);
+        member.specialty = valueOrEmpty(rows[i], 3);
+        const QString active = valueOrEmpty(rows[i], 4);
+        if (active != QStringLiteral("0") && active != QStringLiteral("1")) {
+            throw ImportException(QStringLiteral("第 %1 行的 active 只能是 0 或 1。").arg(i + 2));
+        }
+        member.active = active == QStringLiteral("1");
+        member.validate();
+        result.push_back(std::move(member));
+    }
+    return result;
+}
+
 std::vector<TrainingRecord> FileRepository::loadTrainingRecords(const QString& path) const {
     const QString selectedPath = path.isEmpty()
         ? filePath(QStringLiteral("risk_training.csv")) : path;
@@ -435,6 +457,18 @@ void FileRepository::saveMilestones(const std::vector<Milestone>& milestones) co
     writeRows(filePath(QStringLiteral("milestones.csv")),
               {QStringLiteral("id"), QStringLiteral("orderId"), QStringLiteral("title"),
                QStringLiteral("dueDate"), QStringLiteral("status"), QStringLiteral("owner")}, rows);
+}
+
+void FileRepository::saveTeamMembers(const std::vector<TeamMember>& members) const {
+    std::vector<QStringList> rows;
+    for (const TeamMember& item : members) {
+        item.validate();
+        rows.push_back({item.id, item.name, item.role, item.specialty,
+                        item.active ? QStringLiteral("1") : QStringLiteral("0")});
+    }
+    writeRows(filePath(QStringLiteral("team_members.csv")),
+              {QStringLiteral("id"), QStringLiteral("name"), QStringLiteral("role"),
+               QStringLiteral("specialty"), QStringLiteral("active")}, rows);
 }
 
 } // namespace craftflow

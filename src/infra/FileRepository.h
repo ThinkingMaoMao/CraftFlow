@@ -20,12 +20,14 @@ public:
     std::vector<Supplier> loadSuppliers() const;
     std::vector<Quotation> loadQuotes() const;
     std::vector<Milestone> loadMilestones() const;
+    std::vector<TeamMember> loadTeamMembers() const;
     std::vector<TrainingRecord> loadTrainingRecords(const QString& path = {}) const;
 
     void saveOrders(const std::vector<RfqOrder>& orders) const;
     void saveSuppliers(const std::vector<Supplier>& suppliers) const;
     void saveQuotes(const std::vector<Quotation>& quotes) const;
     void saveMilestones(const std::vector<Milestone>& milestones) const;
+    void saveTeamMembers(const std::vector<TeamMember>& members) const;
 
 private:
     QString m_dataDirectory;

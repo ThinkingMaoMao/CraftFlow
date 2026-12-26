@@ -19,6 +19,11 @@ The project links only these Qt modules and their transitive dependencies:
 No Qt example source, Alibaba International Station asset, Accio Work asset, GitHub
 template code, executable, macro, or remote script was copied into this repository.
 
+Microsoft Prompt Flow is cited only as an architectural reference for separated
+multi-role prompt workflows. No Prompt Flow source or runtime dependency is bundled.
+See `docs/OPEN_SOURCE_RESOURCES.md` for the pinned commit, MIT license verification
+hash, and security scope.
+
 The deployed Microsoft Visual C++ runtime is governed by Microsoft's redistributable
 runtime terms and is copied by the official `windeployqt` tool.
 

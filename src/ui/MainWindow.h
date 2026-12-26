@@ -114,6 +114,7 @@ private:
     void runBuiltInEvaluation();
     void importEvaluationData();
     void runEvaluation(const QString& path);
+    void openExpertDialog();
     void validateStoredData();
     void openStorageDirectory();
     void showError(const QString& operation, const std::exception& error);

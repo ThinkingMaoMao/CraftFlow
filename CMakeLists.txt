@@ -15,6 +15,8 @@ qt_add_library(craftflow_core STATIC
     src/core/Models.cpp
     src/core/AiModels.h
     src/core/AiModels.cpp
+    src/core/ExpertTeam.h
+    src/core/ExpertTeam.cpp
     src/core/CraftFlowService.h
     src/core/CraftFlowService.cpp
     src/infra/FileRepository.h
@@ -29,6 +31,8 @@ qt_add_executable(CraftFlow WIN32
     src/main.cpp
     src/ui/Components.h
     src/ui/Components.cpp
+    src/ui/ExpertDialog.h
+    src/ui/ExpertDialog.cpp
     src/ui/MainWindow.h
     src/ui/MainWindow.cpp
     src/app.rc

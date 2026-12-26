@@ -1,5 +1,6 @@
 #include "core/AiModels.h"
 #include "core/CraftFlowService.h"
+#include "core/ExpertTeam.h"
 #include "infra/FileRepository.h"
 
 #include <QDate>
@@ -103,6 +104,11 @@ int main() {
         milestone.dueDate = QDate::currentDate().addDays(8);
         milestone.owner = QStringLiteral("Test Owner");
         service.addMilestone(milestone);
+        TeamMember collaborator;
+        collaborator.name = QStringLiteral("TvTort11");
+        collaborator.role = QStringLiteral("产品与财务协同");
+        collaborator.specialty = QStringLiteral("演唱会周边选品与成本分析");
+        service.addTeamMember(collaborator);
 
         FileRepository reloadedRepository(directory.filePath(QStringLiteral("runtime")));
         CraftFlowService reloaded(std::move(reloadedRepository));
@@ -112,6 +118,14 @@ int main() {
         expect(reloaded.quotes().size() == 1 && reloaded.quotes().front().id == quoteId,
                "Quote was not persisted");
         expect(reloaded.milestones().size() == 1, "Milestone was not persisted");
+        expect(reloaded.teamMembers().size() == 2, "Team members were not persisted");
+
+        ExpertTeamEngine engine;
+        const QVector<ExpertOpinion> opinions = engine.consult(
+            QStringLiteral("请分析财务、采购和版权合规风险"), ExpertDomain::Auto, reloaded);
+        expect(opinions.size() >= 2, "Expert team must return multiple expert opinions");
+        expect(opinions.last().badge == QStringLiteral("PMO"),
+               "Coordinator must summarize the expert consultation");
 
         const auto records = trainingData();
         std::vector<std::unique_ptr<RiskPredictor>> predictors;

@@ -106,6 +106,16 @@ struct Milestone {
     void validate() const;
 };
 
+struct TeamMember {
+    QString id;
+    QString name;
+    QString role;
+    QString specialty;
+    bool active = true;
+
+    void validate() const;
+};
+
 enum class RiskLevel { Low, Medium, High };
 
 struct RiskResult {

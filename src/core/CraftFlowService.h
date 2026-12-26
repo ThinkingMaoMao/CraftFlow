@@ -22,6 +22,7 @@ public:
     const std::vector<Supplier>& suppliers() const;
     const std::vector<Quotation>& quotes() const;
     const std::vector<Milestone>& milestones() const;
+    const std::vector<TeamMember>& teamMembers() const;
     QString dataDirectory() const;
     std::vector<TrainingRecord> loadTrainingRecords(const QString& path = {}) const;
 
@@ -41,6 +42,9 @@ public:
     QString addMilestone(Milestone milestone);
     void updateMilestone(Milestone milestone);
     void removeMilestone(const QString& id);
+    QString addTeamMember(TeamMember member);
+    void updateTeamMember(TeamMember member);
+    void removeTeamMember(const QString& id);
 
     std::vector<SupplierRecommendation> recommendSuppliers(const RfqOrder& order) const;
     std::vector<QuoteAnalysis> analyzeQuotes(const QString& orderId,
@@ -55,6 +59,7 @@ private:
     std::vector<Supplier> m_suppliers;
     std::vector<Quotation> m_quotes;
     std::vector<Milestone> m_milestones;
+    std::vector<TeamMember> m_teamMembers;
 
     static QString newId(const QString& prefix);
     static bool sameCategory(const QString& left, const QString& right);

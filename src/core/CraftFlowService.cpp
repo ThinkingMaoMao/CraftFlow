@@ -18,6 +18,16 @@ void CraftFlowService::load() {
     m_suppliers = m_repository.loadSuppliers();
     m_quotes = m_repository.loadQuotes();
     m_milestones = m_repository.loadMilestones();
+    m_teamMembers = m_repository.loadTeamMembers();
+    if (m_teamMembers.empty()) {
+        TeamMember owner;
+        owner.id = QStringLiteral("MEM-LOCAL-001");
+        owner.name = QStringLiteral("本地负责人");
+        owner.role = QStringLiteral("项目负责人");
+        owner.specialty = QStringLiteral("订单协同与交付管理");
+        m_teamMembers.push_back(owner);
+        m_repository.saveTeamMembers(m_teamMembers);
+    }
     validateData();
 }
 
@@ -26,6 +36,7 @@ void CraftFlowService::saveAll() const {
     m_repository.saveSuppliers(m_suppliers);
     m_repository.saveQuotes(m_quotes);
     m_repository.saveMilestones(m_milestones);
+    m_repository.saveTeamMembers(m_teamMembers);
 }
 
 void CraftFlowService::validateData() const {
@@ -33,6 +44,7 @@ void CraftFlowService::validateData() const {
     QSet<QString> supplierIds;
     QSet<QString> quoteIds;
     QSet<QString> milestoneIds;
+    QSet<QString> memberIds;
     for (const RfqOrder& order : m_orders) {
         if (orderIds.contains(order.id)) {
             throw ImportException(QStringLiteral("订单编号重复：%1").arg(order.id));
@@ -71,12 +83,30 @@ void CraftFlowService::validateData() const {
         milestoneIds.insert(milestone.id);
         milestone.validate();
     }
+    if (m_teamMembers.empty() || m_teamMembers.size() > 10) {
+        throw ImportException(QStringLiteral("协作团队人数必须在 1 到 10 人之间。"));
+    }
+    int activeMembers = 0;
+    for (const TeamMember& member : m_teamMembers) {
+        if (memberIds.contains(member.id)) {
+            throw ImportException(QStringLiteral("团队成员编号重复：%1").arg(member.id));
+        }
+        memberIds.insert(member.id);
+        member.validate();
+        if (member.active) {
+            ++activeMembers;
+        }
+    }
+    if (activeMembers == 0) {
+        throw ImportException(QStringLiteral("协作团队至少需要一名启用状态的成员。"));
+    }
 }
 
 const std::vector<RfqOrder>& CraftFlowService::orders() const { return m_orders; }
 const std::vector<Supplier>& CraftFlowService::suppliers() const { return m_suppliers; }
 const std::vector<Quotation>& CraftFlowService::quotes() const { return m_quotes; }
 const std::vector<Milestone>& CraftFlowService::milestones() const { return m_milestones; }
+const std::vector<TeamMember>& CraftFlowService::teamMembers() const { return m_teamMembers; }
 QString CraftFlowService::dataDirectory() const { return m_repository.dataDirectory(); }
 
 std::vector<TrainingRecord> CraftFlowService::loadTrainingRecords(const QString& path) const {
@@ -285,6 +315,65 @@ void CraftFlowService::removeMilestone(const QString& id) {
         throw ValidationException(QStringLiteral("要删除的里程碑不存在：%1").arg(id));
     }
     m_repository.saveMilestones(m_milestones);
+}
+
+QString CraftFlowService::addTeamMember(TeamMember member) {
+    if (m_teamMembers.size() >= 10) {
+        throw ValidationException(QStringLiteral("协作团队最多支持 10 名成员。"));
+    }
+    if (member.id.trimmed().isEmpty()) {
+        member.id = newId(QStringLiteral("MEM"));
+    }
+    member.validate();
+    if (std::any_of(m_teamMembers.cbegin(), m_teamMembers.cend(),
+                    [&member](const TeamMember& item) { return item.id == member.id; })) {
+        throw ValidationException(QStringLiteral("团队成员编号已经存在：%1").arg(member.id));
+    }
+    m_teamMembers.push_back(member);
+    m_repository.saveTeamMembers(m_teamMembers);
+    return member.id;
+}
+
+void CraftFlowService::updateTeamMember(TeamMember member) {
+    member.validate();
+    const auto it = std::find_if(m_teamMembers.begin(), m_teamMembers.end(),
+                                 [&member](const TeamMember& item) { return item.id == member.id; });
+    if (it == m_teamMembers.end()) {
+        throw ValidationException(QStringLiteral("要修改的团队成员不存在：%1").arg(member.id));
+    }
+    if (it->active && !member.active) {
+        const int activeCount = static_cast<int>(std::count_if(
+            m_teamMembers.cbegin(), m_teamMembers.cend(),
+            [](const TeamMember& item) { return item.active; }));
+        if (activeCount <= 1) {
+            throw ValidationException(QStringLiteral("不能停用团队中最后一名成员。"));
+        }
+    }
+    *it = member;
+    m_repository.saveTeamMembers(m_teamMembers);
+}
+
+void CraftFlowService::removeTeamMember(const QString& id) {
+    if (m_teamMembers.size() <= 1) {
+        throw ValidationException(QStringLiteral("协作团队至少需要保留一名成员。"));
+    }
+    const auto target = std::find_if(m_teamMembers.cbegin(), m_teamMembers.cend(),
+                                     [&id](const TeamMember& item) { return item.id == id; });
+    if (target == m_teamMembers.cend()) {
+        throw ValidationException(QStringLiteral("要删除的团队成员不存在：%1").arg(id));
+    }
+    if (target->active) {
+        const int activeCount = static_cast<int>(std::count_if(
+            m_teamMembers.cbegin(), m_teamMembers.cend(),
+            [](const TeamMember& item) { return item.active; }));
+        if (activeCount <= 1) {
+            throw ValidationException(QStringLiteral("不能删除团队中最后一名启用成员。"));
+        }
+    }
+    m_teamMembers.erase(std::remove_if(m_teamMembers.begin(), m_teamMembers.end(),
+                                       [&id](const TeamMember& item) { return item.id == id; }),
+                        m_teamMembers.end());
+    m_repository.saveTeamMembers(m_teamMembers);
 }
 
 bool CraftFlowService::sameCategory(const QString& left, const QString& right) {
