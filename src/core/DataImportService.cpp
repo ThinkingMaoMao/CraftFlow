@@ -149,6 +149,9 @@ ImportResult DataImportService::importProjects(const QString& path,
             if (order.projectType.isEmpty()) {
                 order.projectType = QStringLiteral("客户询盘型");
             }
+            if (order.projectType != QStringLiteral("客户询盘型")) {
+                throw ValidationException(QStringLiteral("课程版只导入客户询盘型项目。"));
+            }
             const bool ownerIsMember = std::any_of(
                 service.teamMembers().cbegin(), service.teamMembers().cend(),
                 [&order](const TeamMember& member) { return member.name == order.owner; });

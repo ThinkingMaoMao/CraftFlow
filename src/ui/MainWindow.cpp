@@ -253,10 +253,8 @@ std::optional<RfqOrder> orderDialog(QWidget* parent, const RfqOrder* existing,
 
     auto* title = new QLineEdit(existing ? existing->title : QString());
     auto* projectType = new QComboBox;
-    projectType->addItems({QStringLiteral("客户询盘型"),
-                           QStringLiteral("主动市场开发型"),
-                           QStringLiteral("老客户返单型")});
-    projectType->setCurrentText(existing ? existing->projectType : QStringLiteral("客户询盘型"));
+    projectType->addItem(QStringLiteral("客户询盘型"));
+    projectType->setEnabled(false);
     auto* buyer = new QLineEdit(existing ? existing->buyer : QStringLiteral("待确认客户"));
     auto* country = new QLineEdit(existing ? existing->country : QStringLiteral("英国"));
     auto* category = new QComboBox;
