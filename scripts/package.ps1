@@ -18,6 +18,16 @@ if ($LASTEXITCODE -ne 0) {
     throw "Qt 运行库部署失败。"
 }
 
+$visualStudioRoot = "C:\Program Files\Microsoft Visual Studio\2022\Community"
+$crtDirectory = Get-ChildItem -LiteralPath (Join-Path $visualStudioRoot "VC\Redist\MSVC") -Filter "Microsoft.VC143.CRT" -Directory -Recurse |
+    Where-Object { $_.FullName -match "\\x64\\Microsoft\.VC143\.CRT$" -and $_.FullName -notmatch "\\onecore\\" } |
+    Sort-Object FullName -Descending |
+    Select-Object -First 1
+if (-not $crtDirectory) {
+    throw "未找到 x64 Microsoft Visual C++ 运行库。"
+}
+Copy-Item -Path (Join-Path $crtDirectory.FullName "*.dll") -Destination $packageDirectory -Force
+
 $dataDestination = Join-Path $packageDirectory "data"
 New-Item -ItemType Directory -Path $dataDestination -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $projectRoot "data\seed") -Destination $dataDestination -Recurse -Force
