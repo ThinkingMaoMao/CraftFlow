@@ -29,6 +29,8 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QPainter>
+#include <QPixmap>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSignalBlocker>
@@ -564,6 +566,32 @@ void MainWindow::buildInterface() {
             });
     topbarLayout->addWidget(projectContextLabel);
     topbarLayout->addWidget(m_projectCombo);
+    auto* projectSearchButton = makeButton(QString(), QStringLiteral("primary"));
+    QPixmap searchPixmap(20, 20);
+    searchPixmap.fill(Qt::transparent);
+    {
+        QPainter painter(&searchPixmap);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(QPen(QColor("#ffffff"), 2.2, Qt::SolidLine, Qt::RoundCap));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawEllipse(QRectF(2.5, 2.5, 10.5, 10.5));
+        painter.drawLine(QPointF(11.5, 11.5), QPointF(17.5, 17.5));
+    }
+    projectSearchButton->setIcon(QIcon(searchPixmap));
+    projectSearchButton->setIconSize(QSize(18, 18));
+    projectSearchButton->setFixedSize(38, 38);
+    projectSearchButton->setToolTip(QStringLiteral("搜索当前项目"));
+    projectSearchButton->setAccessibleName(QStringLiteral("搜索当前项目"));
+    connect(projectSearchButton, &QPushButton::clicked, this, [this]() {
+        m_projectCombo->setFocus(Qt::ShortcutFocusReason);
+        if (m_projectCombo->lineEdit()) {
+            m_projectCombo->lineEdit()->selectAll();
+        }
+        if (m_projectCombo->completer()) {
+            m_projectCombo->completer()->complete();
+        }
+    });
+    topbarLayout->addWidget(projectSearchButton);
     topbarLayout->addSpacing(10);
     auto* refreshButton = makeButton(QStringLiteral("刷新"), QStringLiteral("primary"));
     connect(refreshButton, &QPushButton::clicked, this, [this]() { refreshAll(); });
