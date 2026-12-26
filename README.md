@@ -23,20 +23,19 @@ CraftFlow 是一个使用 **C++17、Qt 6 Widgets、面向对象方法、文件�
 
 ## 二、完整业务流程
 
-```mermaid
-flowchart LR
-    A[客户询盘<br/>CSV / API / 模拟] --> B[AI 可接性分析]
-    B --> C[指定立项负责人]
-    C --> D{确认立项}
-    D -->|建议补充| A
-    D -->|成立项目| E[AI 多专家会诊]
-    E --> F[供应商匹配]
-    F --> G[采购流程负责人决策]
-    G --> H[正式报价与成本]
-    H --> I[规则 / 朴素贝叶斯风险]
-    I --> J[交付节点与责任人]
-    J --> K[确认项目完成]
-    K --> L[团队月度复盘]
+```text
+客户询盘（CSV / API / 模拟）
+  → AI 可接性分析
+  → 指定立项负责人
+  → 确认立项
+  → AI 多专家会诊
+  → 供应商匹配
+  → 采购流程负责人决策
+  → 正式报价与成本
+  → 规则 / 朴素贝叶斯风险
+  → 交付节点与责任人
+  → 确认项目完成
+  → 团队月度复盘
 ```
 
 业务状态约束是本系统的核心：
@@ -92,34 +91,19 @@ Git 提交历史体现了两人的协作过程：当前仓库共有 13 次提交
 
 ## 五、系统架构
 
-```mermaid
-flowchart TB
-    subgraph UI[表现层 Qt 6 Widgets]
-        MW[MainWindow<br/>业务页面与独立查找器]
-        EW[ExpertWorkspace]
-        TP[TeamPage]
-        DI[DataImportPage]
-        CP[自绘图表 / 音效 / 菜单]
-    end
-    subgraph APP[应用与领域层 C++17]
-        CF[CraftFlowService]
-        SIM[SimulationService]
-        EXP[ExpertTeamEngine]
-        DImp[DataImportService]
-        API[ApiInquiryService]
-    end
-    subgraph DOMAIN[实体与策略]
-        ENT[RfqOrder / Supplier / Quotation / Milestone]
-        RISK[RiskPredictor<br/>Rule / Naive Bayes]
-        AD[ExpertAdvisor<br/>5 类专家]
-        EX[CraftFlowException<br/>4 类异常]
-    end
-    subgraph INFRA[基础设施]
-        REPO[FileRepository<br/>CSV / .tmp / .bak]
-        FS[(seed / runtime / imports)]
-        NET[Qt Network HTTPS]
-    end
-    UI --> APP --> DOMAIN --> INFRA
+```text
+表现层 Qt 6 Widgets
+  MainWindow / ExpertWorkspace / TeamPage / DataImportPage / 自绘组件
+          ↓
+应用与领域层 C++17
+  CraftFlowService / SimulationService / ExpertTeamEngine / 数据导入 / API
+          ↓
+实体与策略
+  RfqOrder / Supplier / Quotation / Milestone
+  RiskPredictor / ExpertAdvisor / CraftFlowException
+          ↓
+基础设施
+  FileRepository（CSV / .tmp / .bak）/ seed / runtime / imports / HTTPS
 ```
 
 核心继承关系：
