@@ -1,0 +1,55 @@
+#pragma once
+
+#include "core/ExpertTeam.h"
+
+#include <QWidget>
+
+class QComboBox;
+class QLabel;
+class QLineEdit;
+class QPushButton;
+class QTextBrowser;
+class QTreeWidget;
+
+namespace craftflow::ui {
+
+class ExpertWorkspace final : public QWidget {
+public:
+    explicit ExpertWorkspace(CraftFlowService& service, QWidget* parent = nullptr);
+    void reload();
+
+private:
+    CraftFlowService& m_service;
+    ExpertTeamEngine m_engine;
+    QString m_activeSessionId;
+    bool m_loadingSession = false;
+
+    QTreeWidget* m_sessionTree = nullptr;
+    QLabel* m_teamButtonText = nullptr;
+    QLabel* m_sessionTitle = nullptr;
+    QLabel* m_sessionMeta = nullptr;
+    QComboBox* m_scopeCombo = nullptr;
+    QTextBrowser* m_transcript = nullptr;
+    QLineEdit* m_questionEdit = nullptr;
+    QPushButton* m_newConversationButton = nullptr;
+
+    void buildInterface();
+    void refreshSessions(const QString& preferredId = {});
+    void selectSession(const QString& sessionId);
+    void renderActiveSession();
+    void updateExpertSelection();
+    void addProject();
+    void addConversation();
+    void renameActiveSession();
+    void deleteActiveSession();
+    void openTeamManager();
+    void askExperts(const QString& question);
+    void appendUserMessage(const QString& content);
+    void appendExpertMessage(const QString& senderName, const QString& badge,
+                             const QString& role, const QString& content);
+    QString activeSessionId() const;
+    QString selectedProjectName() const;
+};
+
+} // namespace craftflow::ui
+

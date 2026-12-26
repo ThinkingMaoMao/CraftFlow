@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDate>
+#include <QDateTime>
 #include <QString>
 #include <QStringList>
 
@@ -112,6 +113,29 @@ struct TeamMember {
     QString role;
     QString specialty;
     bool active = true;
+
+    void validate() const;
+};
+
+struct ExpertSession {
+    QString id;
+    QString projectName;
+    QString title;
+    int expertDomain = 0;
+    QDateTime createdAt;
+    QDateTime updatedAt;
+
+    void validate() const;
+};
+
+struct ExpertChatMessage {
+    QString id;
+    QString sessionId;
+    QString senderType;
+    QString senderName;
+    QString badge;
+    QString content;
+    QDateTime createdAt;
 
     void validate() const;
 };

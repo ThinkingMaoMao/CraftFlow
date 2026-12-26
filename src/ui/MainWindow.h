@@ -20,6 +20,7 @@ namespace craftflow::ui {
 class RankedBarsWidget;
 class RiskDonutWidget;
 class StatCard;
+class ExpertWorkspace;
 
 class MainWindow final : public QMainWindow {
 public:
@@ -37,6 +38,7 @@ private:
     QLabel* m_pageSubtitle = nullptr;
     QButtonGroup* m_navigationGroup = nullptr;
     QLabel* m_storageLabel = nullptr;
+    ExpertWorkspace* m_expertWorkspace = nullptr;
 
     QLineEdit* m_orderSearch = nullptr;
     QComboBox* m_orderStatusFilter = nullptr;
@@ -114,7 +116,6 @@ private:
     void runBuiltInEvaluation();
     void importEvaluationData();
     void runEvaluation(const QString& path);
-    void openExpertDialog();
     void validateStoredData();
     void openStorageDirectory();
     void showError(const QString& operation, const std::exception& error);

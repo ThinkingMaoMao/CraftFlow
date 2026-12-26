@@ -19,6 +19,8 @@ CraftFlow 把真实业务问题拆成四个聚合对象：
 
 `ExpertTeam` 定义财务、采购、选品、合规和项目协调五类专家分析器。`ExpertAdvisor` 提供统一的多态分析接口，`ExpertTeamEngine` 根据问题选择专家并组织会诊报告。当前实现只读取本地领域数据，不向外部服务发送内容。
 
+`ExpertSession` 按项目保存对话标题、所选专家和时间；`ExpertChatMessage` 保存成员问题、专家回复与协调员汇总。一个项目可以拥有多个对话，每个对话独立保留专家选择和上下文。
+
 ### 基础设施层 `src/infra`
 
 `FileRepository` 负责 CSV 解析、格式版本、字段转换、备份、临时文件和原子替换。领域层不直接依赖文件行号或 CSV 列顺序。

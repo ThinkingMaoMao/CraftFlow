@@ -123,6 +123,35 @@ void TeamMember::validate() const {
     }
 }
 
+void ExpertSession::validate() const {
+    if (id.trimmed().isEmpty() || projectName.trimmed().isEmpty() || title.trimmed().isEmpty()) {
+        throw ValidationException(QStringLiteral("专家会话编号、项目名称和对话标题不能为空。"));
+    }
+    if (expertDomain < 0 || expertDomain > 5) {
+        throw ValidationException(QStringLiteral("专家会话的专家类型越界：%1").arg(expertDomain));
+    }
+    if (!createdAt.isValid() || !updatedAt.isValid()) {
+        throw ValidationException(QStringLiteral("专家会话时间无效。"));
+    }
+}
+
+void ExpertChatMessage::validate() const {
+    if (id.trimmed().isEmpty() || sessionId.trimmed().isEmpty() || senderName.trimmed().isEmpty() ||
+        badge.trimmed().isEmpty()) {
+        throw ValidationException(QStringLiteral("专家消息的编号、会话、发送者或徽标不能为空。"));
+    }
+    if (senderType != QStringLiteral("user") && senderType != QStringLiteral("expert") &&
+        senderType != QStringLiteral("coordinator")) {
+        throw ValidationException(QStringLiteral("未知的专家消息类型：%1").arg(senderType));
+    }
+    if (content.trimmed().isEmpty()) {
+        throw ValidationException(QStringLiteral("专家消息内容不能为空。"));
+    }
+    if (!createdAt.isValid()) {
+        throw ValidationException(QStringLiteral("专家消息时间无效。"));
+    }
+}
+
 int ModelMetrics::correct() const { return truePositive + trueNegative; }
 int ModelMetrics::total() const { return truePositive + trueNegative + falsePositive + falseNegative; }
 double ModelMetrics::accuracy() const { return total() ? static_cast<double>(correct()) / total() : 0.0; }

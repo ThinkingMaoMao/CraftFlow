@@ -105,10 +105,19 @@ int main() {
         milestone.owner = QStringLiteral("Test Owner");
         service.addMilestone(milestone);
         TeamMember collaborator;
-        collaborator.name = QStringLiteral("TvTort11");
+        collaborator.name = QStringLiteral("陈凌霄");
         collaborator.role = QStringLiteral("产品与财务协同");
         collaborator.specialty = QStringLiteral("演唱会周边选品与成本分析");
         service.addTeamMember(collaborator);
+        const QString sessionId = service.addExpertSession(
+            QStringLiteral("测试巡演项目"), QStringLiteral("财务讨论"), 1);
+        ExpertChatMessage userMessage;
+        userMessage.sessionId = sessionId;
+        userMessage.senderType = QStringLiteral("user");
+        userMessage.senderName = QStringLiteral("测试成员");
+        userMessage.badge = QStringLiteral("USER");
+        userMessage.content = QStringLiteral("请分析预算");
+        service.addExpertMessage(userMessage);
 
         FileRepository reloadedRepository(directory.filePath(QStringLiteral("runtime")));
         CraftFlowService reloaded(std::move(reloadedRepository));
@@ -119,6 +128,8 @@ int main() {
                "Quote was not persisted");
         expect(reloaded.milestones().size() == 1, "Milestone was not persisted");
         expect(reloaded.teamMembers().size() == 2, "Team members were not persisted");
+        expect(reloaded.expertSessions().size() == 2, "Expert sessions were not persisted");
+        expect(reloaded.expertMessages().size() == 1, "Expert chat messages were not persisted");
 
         ExpertTeamEngine engine;
         const QVector<ExpertOpinion> opinions = engine.consult(

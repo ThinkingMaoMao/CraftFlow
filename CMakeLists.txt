@@ -31,8 +31,8 @@ qt_add_executable(CraftFlow WIN32
     src/main.cpp
     src/ui/Components.h
     src/ui/Components.cpp
-    src/ui/ExpertDialog.h
-    src/ui/ExpertDialog.cpp
+    src/ui/ExpertWorkspace.h
+    src/ui/ExpertWorkspace.cpp
     src/ui/MainWindow.h
     src/ui/MainWindow.cpp
     src/app.rc

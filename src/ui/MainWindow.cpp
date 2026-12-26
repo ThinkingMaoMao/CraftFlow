@@ -1,7 +1,7 @@
 #include "ui/MainWindow.h"
 
 #include "ui/Components.h"
-#include "ui/ExpertDialog.h"
+#include "ui/ExpertWorkspace.h"
 
 #include <QApplication>
 #include <QButtonGroup>
@@ -67,6 +67,11 @@ QString pageStyles() {
         QFrame#card, QFrame#statCard {
             background: #ffffff; border: 1px solid #e3eaf3; border-radius: 14px;
         }
+        QFrame#introBanner {
+            background: #eaf1ff; border: 1px solid #cfdef8; border-radius: 12px;
+        }
+        QLabel#introTitle { color: #173861; font-size: 14px; font-weight: 750; }
+        QLabel#introBody { color: #536b8c; font-size: 12px; }
         QLabel#statTitle { color: #75859d; font-size: 12px; font-weight: 600; }
         QLabel#statValue { font-size: 30px; font-weight: 800; }
         QLabel#statHint { color: #8997aa; font-size: 11px; }
@@ -131,6 +136,29 @@ QFrame* makeCard(QWidget* parent = nullptr) {
     auto* card = new QFrame(parent);
     card->setObjectName(QStringLiteral("card"));
     return card;
+}
+
+QFrame* makePageIntro(const QString& title, const QString& body, QWidget* parent = nullptr) {
+    auto* banner = new QFrame(parent);
+    banner->setObjectName(QStringLiteral("introBanner"));
+    auto* layout = new QHBoxLayout(banner);
+    layout->setContentsMargins(16, 10, 16, 10);
+    auto* marker = new QLabel(QStringLiteral("说明"));
+    marker->setAlignment(Qt::AlignCenter);
+    marker->setStyleSheet(QStringLiteral(
+        "background:#2f6fed;color:white;border-radius:9px;padding:4px 9px;font-weight:750;"));
+    auto* textLayout = new QVBoxLayout;
+    textLayout->setSpacing(2);
+    auto* titleLabel = new QLabel(title);
+    titleLabel->setObjectName(QStringLiteral("introTitle"));
+    auto* bodyLabel = new QLabel(body);
+    bodyLabel->setObjectName(QStringLiteral("introBody"));
+    bodyLabel->setWordWrap(true);
+    textLayout->addWidget(titleLabel);
+    textLayout->addWidget(bodyLabel);
+    layout->addWidget(marker, 0, Qt::AlignTop);
+    layout->addLayout(textLayout, 1);
+    return banner;
 }
 
 QPushButton* makeButton(const QString& text, const QString& role = {}, QWidget* parent = nullptr) {
@@ -213,7 +241,7 @@ void configureCombo(QComboBox* combo) {
 
 std::optional<RfqOrder> orderDialog(QWidget* parent, const RfqOrder* existing) {
     QDialog dialog(parent);
-    dialog.setWindowTitle(existing ? QStringLiteral("编辑询盘订单") : QStringLiteral("新建询盘订单"));
+    dialog.setWindowTitle(existing ? QStringLiteral("编辑定制订单（询盘）") : QStringLiteral("新建定制订单（询盘）"));
     dialog.setMinimumWidth(590);
     auto* root = new QVBoxLayout(&dialog);
     auto* form = new QFormLayout;
@@ -400,7 +428,7 @@ void MainWindow::buildMenus() {
     QMenu* fileMenu = menuBar()->addMenu(QStringLiteral("文件(&F)"));
     fileMenu->addAction(QStringLiteral("刷新全部数据"), QKeySequence(Qt::Key_F5), this,
                         [this]() { refreshAll(); });
-    fileMenu->addAction(QStringLiteral("校验持久化数据"), this, [this]() { validateStoredData(); });
+    fileMenu->addAction(QStringLiteral("检查本地数据是否完整"), this, [this]() { validateStoredData(); });
     fileMenu->addSeparator();
     fileMenu->addAction(QStringLiteral("打开数据目录"), this, [this]() { openStorageDirectory(); });
     fileMenu->addSeparator();
@@ -446,7 +474,8 @@ void MainWindow::buildInterface() {
         QStringLiteral("▤  订单中心"),
         QStringLiteral("⌕  供应商发现"),
         QStringLiteral("◈  报价与协同"),
-        QStringLiteral("⌁  智能评测室")
+        QStringLiteral("⌁  智能评测室"),
+        QStringLiteral("◎  AI 专家会诊")
     };
     for (int index = 0; index < names.size(); ++index) {
         auto* button = new QPushButton(names.at(index));
@@ -484,14 +513,8 @@ void MainWindow::buildInterface() {
     headingLayout->addWidget(m_pageSubtitle);
     topbarLayout->addLayout(headingLayout);
     topbarLayout->addStretch();
-    auto* expertButton = makeButton(QStringLiteral("AI 专家会诊"), QStringLiteral("accent"));
-    auto* validateButton = makeButton(QStringLiteral("数据校验"));
     auto* refreshButton = makeButton(QStringLiteral("刷新"), QStringLiteral("primary"));
-    connect(expertButton, &QPushButton::clicked, this, [this]() { openExpertDialog(); });
-    connect(validateButton, &QPushButton::clicked, this, [this]() { validateStoredData(); });
     connect(refreshButton, &QPushButton::clicked, this, [this]() { refreshAll(); });
-    topbarLayout->addWidget(expertButton);
-    topbarLayout->addWidget(validateButton);
     topbarLayout->addWidget(refreshButton);
     workspaceLayout->addWidget(topbar);
 
@@ -501,6 +524,8 @@ void MainWindow::buildInterface() {
     m_pages->addWidget(buildSuppliersPage());
     m_pages->addWidget(buildQuotesPage());
     m_pages->addWidget(buildEvaluationPage());
+    m_expertWorkspace = new ExpertWorkspace(m_service);
+    m_pages->addWidget(m_expertWorkspace);
     workspaceLayout->addWidget(m_pages, 1);
 
     rootLayout->addWidget(sidebar);
@@ -511,14 +536,15 @@ void MainWindow::buildInterface() {
 void MainWindow::navigate(int pageIndex) {
     static const QStringList titles = {
         QStringLiteral("经营总览"), QStringLiteral("订单中心"), QStringLiteral("供应商发现"),
-        QStringLiteral("报价与交付协同"), QStringLiteral("智能评测室")
+        QStringLiteral("报价与交付协同"), QStringLiteral("智能评测室"), QStringLiteral("AI 专家会诊")
     };
     static const QStringList subtitles = {
         QStringLiteral("把应援棒、小卡、派对用品的询盘、报价和交付节点放进同一张协同视图"),
         QStringLiteral("创建和管理应援棒、照片小卡、派对用品及应援礼盒外贸询盘"),
         QStringLiteral("结合发光工艺、印刷能力、起订量、交期与历史准时率发现合适的合作方"),
         QStringLiteral("比较报价、解释风险并维护真实可操作的交付里程碑"),
-        QStringLiteral("用带标签历史数据训练模型，并用独立测试集展示量化结果")
+        QStringLiteral("用带标签历史数据训练模型，并用独立测试集展示量化结果"),
+        QStringLiteral("按项目新建并切换多个对话，为每个对话单独选择财务、采购、选品或合规专家")
     };
     m_pages->setCurrentIndex(pageIndex);
     m_pageTitle->setText(titles.at(pageIndex));
@@ -531,6 +557,10 @@ QWidget* MainWindow::buildDashboardPage() {
     auto* layout = new QVBoxLayout(content);
     layout->setContentsMargins(28, 24, 28, 28);
     layout->setSpacing(18);
+
+    layout->addWidget(makePageIntro(
+        QStringLiteral("经营总览 · 用来快速判断“现在最该处理什么”"),
+        QStringLiteral("这里不录入数据，而是把已有订单、报价风险、供应商匹配和交付节点汇总成决策看板：先看高风险与临期任务，再看优先供应商。")));
 
     auto* cards = new QHBoxLayout;
     cards->setSpacing(14);
@@ -606,6 +636,10 @@ QWidget* MainWindow::buildOrdersPage() {
     layout->setContentsMargins(28, 24, 28, 28);
     layout->setSpacing(16);
 
+    layout->addWidget(makePageIntro(
+        QStringLiteral("订单中心 · 把客户需求变成可跟踪的外贸定制项目"),
+        QStringLiteral("“询盘”就是客户先来问价和提需求。点击“新建订单（询盘）”后，把应援棒、照片小卡或派对用品的品类、数量、预算、目标交期、定制规格和合规备注建成项目；后续供应商与报价都关联到它。")));
+
     auto* toolbarCard = makeCard();
     auto* toolbar = new QHBoxLayout(toolbarCard);
     toolbar->setContentsMargins(18, 14, 18, 14);
@@ -617,7 +651,7 @@ QWidget* MainWindow::buildOrdersPage() {
                                    QStringLiteral("报价比较"), QStringLiteral("生产中"),
                                    QStringLiteral("质检中"), QStringLiteral("运输中"), QStringLiteral("已完成")});
     configureCombo(m_orderStatusFilter);
-    auto* addButton = makeButton(QStringLiteral("＋ 新建询盘"), QStringLiteral("primary"));
+    auto* addButton = makeButton(QStringLiteral("＋ 新建订单（询盘）"), QStringLiteral("primary"));
     auto* editButton = makeButton(QStringLiteral("编辑"));
     auto* deleteButton = makeButton(QStringLiteral("删除"), QStringLiteral("danger"));
     toolbar->addWidget(m_orderSearch);
@@ -652,6 +686,10 @@ QWidget* MainWindow::buildSuppliersPage() {
     auto* layout = new QVBoxLayout(content);
     layout->setContentsMargins(28, 24, 28, 28);
     layout->setSpacing(16);
+
+    layout->addWidget(makePageIntro(
+        QStringLiteral("供应商发现 · 为订单找到能做、做得稳、来得及的合作工厂"),
+        QStringLiteral("这里维护供应商的能力和履约档案，并根据某一订单的品类、数量、起订量、交期、准时率、响应速度和资质核验情况计算匹配分，显示推荐理由。")));
 
     auto* toolbarCard = makeCard();
     auto* toolbar = new QHBoxLayout(toolbarCard);
@@ -724,6 +762,10 @@ QWidget* MainWindow::buildQuotesPage() {
     auto* layout = new QVBoxLayout(content);
     layout->setContentsMargins(28, 24, 28, 28);
     layout->setSpacing(14);
+
+    layout->addWidget(makePageIntro(
+        QStringLiteral("报价与协同 · 比较供应商方案，并把中选结果落实到交付节点"),
+        QStringLiteral("这里录入同一订单的多家供应商报价，统一折算总成本并预测延期风险；确认中选后，可以维护打样、生产、质检、运输等里程碑，避免订单确认后失去跟踪。")));
 
     auto* controlCard = makeCard();
     auto* controls = new QHBoxLayout(controlCard);
@@ -878,11 +920,11 @@ QWidget* MainWindow::buildEvaluationPage() {
     auto* introLayout = new QHBoxLayout(introCard);
     introLayout->setContentsMargins(22, 18, 22, 18);
     auto* introText = new QVBoxLayout;
-    auto* introTitle = new QLabel(QStringLiteral("可复现的离线模型评测"));
+    auto* introTitle = new QLabel(QStringLiteral("智能评测室 · 验证“风险预测模型”到底靠不靠谱"));
     introTitle->setObjectName(QStringLiteral("sectionTitle"));
     auto* introBody = new QLabel(QStringLiteral(
-        "系统比较透明规则基线与朴素贝叶斯分类器。数据按固定随机种子切分为 80% 训练集和 20% 测试集，"
-        "正类为“发生交付延期”。评测只使用独立测试集，不把训练结果当作准确率。"));
+        "这个页面只训练和验证模型，不会修改订单。它比较透明规则与朴素贝叶斯，把带标签历史数据按固定种子切成 80% 训练和 20% 独立测试，"
+        "再展示准确率、精确率、召回率、F1 与混淆矩阵；完成训练后，报价页才能选择朴素贝叶斯模型。"));
     introBody->setWordWrap(true);
     introBody->setObjectName(QStringLiteral("muted"));
     introText->addWidget(introTitle);
@@ -977,6 +1019,9 @@ void MainWindow::refreshAll() {
     refreshQuotes();
     refreshMilestones();
     refreshEvaluation();
+    if (m_expertWorkspace) {
+        m_expertWorkspace->reload();
+    }
 }
 
 void MainWindow::refreshOrderSelectors() {
@@ -1778,20 +1823,16 @@ void MainWindow::runEvaluation(const QString& path) {
             .arg(m_lastReport.bayesMetrics.accuracy() * 100.0, 0, 'f', 1));
 }
 
-void MainWindow::openExpertDialog() {
-    ExpertDialog dialog(m_service, this);
-    dialog.exec();
-    refreshAll();
-}
-
 void MainWindow::validateStoredData() {
     try {
         m_service.validateData();
-        QMessageBox::information(this, QStringLiteral("数据校验通过"),
-            QStringLiteral("订单、供应商、报价和里程碑之间的引用关系完整，日期、数量和币种字段均通过检查。\n\n数据目录：%1")
+        QMessageBox::information(this, QStringLiteral("本地数据检查通过"),
+            QStringLiteral("这项功能不是业务操作，而是检查本地 CSV 文件有没有损坏："
+                           "订单、供应商、报价、交付节点、团队成员、专家会话和聊天消息之间的引用关系是否完整，"
+                           "以及日期、数量、币种和编号是否合法。\n\n当前所有本地数据均通过检查。\n数据目录：%1")
                 .arg(QDir::toNativeSeparators(m_service.dataDirectory())));
     } catch (const std::exception& error) {
-        showError(QStringLiteral("校验持久化数据"), error);
+        showError(QStringLiteral("检查本地数据是否完整"), error);
     }
 }
 

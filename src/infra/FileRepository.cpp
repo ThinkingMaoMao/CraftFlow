@@ -75,6 +75,8 @@ void FileRepository::seedIfMissing() {
             QStringLiteral("quotes.csv"),
             QStringLiteral("milestones.csv"),
             QStringLiteral("team_members.csv"),
+            QStringLiteral("expert_sessions.csv"),
+            QStringLiteral("expert_messages.csv"),
             QStringLiteral("risk_training.csv")
         };
         for (const QString& name : names) {
@@ -368,6 +370,44 @@ std::vector<TeamMember> FileRepository::loadTeamMembers() const {
     return result;
 }
 
+std::vector<ExpertSession> FileRepository::loadExpertSessions() const {
+    const auto rows = readRows(filePath(QStringLiteral("expert_sessions.csv")), 6);
+    std::vector<ExpertSession> result;
+    result.reserve(rows.size());
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        const int line = static_cast<int>(i) + 2;
+        ExpertSession session;
+        session.id = valueOrEmpty(rows[i], 0);
+        session.projectName = valueOrEmpty(rows[i], 1);
+        session.title = valueOrEmpty(rows[i], 2);
+        session.expertDomain = parseInt(valueOrEmpty(rows[i], 3), QStringLiteral("expertDomain"), line);
+        session.createdAt = QDateTime::fromString(valueOrEmpty(rows[i], 4), Qt::ISODateWithMs);
+        session.updatedAt = QDateTime::fromString(valueOrEmpty(rows[i], 5), Qt::ISODateWithMs);
+        session.validate();
+        result.push_back(std::move(session));
+    }
+    return result;
+}
+
+std::vector<ExpertChatMessage> FileRepository::loadExpertMessages() const {
+    const auto rows = readRows(filePath(QStringLiteral("expert_messages.csv")), 7);
+    std::vector<ExpertChatMessage> result;
+    result.reserve(rows.size());
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        ExpertChatMessage message;
+        message.id = valueOrEmpty(rows[i], 0);
+        message.sessionId = valueOrEmpty(rows[i], 1);
+        message.senderType = valueOrEmpty(rows[i], 2);
+        message.senderName = valueOrEmpty(rows[i], 3);
+        message.badge = valueOrEmpty(rows[i], 4);
+        message.content = valueOrEmpty(rows[i], 5);
+        message.createdAt = QDateTime::fromString(valueOrEmpty(rows[i], 6), Qt::ISODateWithMs);
+        message.validate();
+        result.push_back(std::move(message));
+    }
+    return result;
+}
+
 std::vector<TrainingRecord> FileRepository::loadTrainingRecords(const QString& path) const {
     const QString selectedPath = path.isEmpty()
         ? filePath(QStringLiteral("risk_training.csv")) : path;
@@ -469,6 +509,33 @@ void FileRepository::saveTeamMembers(const std::vector<TeamMember>& members) con
     writeRows(filePath(QStringLiteral("team_members.csv")),
               {QStringLiteral("id"), QStringLiteral("name"), QStringLiteral("role"),
                QStringLiteral("specialty"), QStringLiteral("active")}, rows);
+}
+
+void FileRepository::saveExpertSessions(const std::vector<ExpertSession>& sessions) const {
+    std::vector<QStringList> rows;
+    for (const ExpertSession& item : sessions) {
+        item.validate();
+        rows.push_back({item.id, item.projectName, item.title, QString::number(item.expertDomain),
+                        item.createdAt.toString(Qt::ISODateWithMs),
+                        item.updatedAt.toString(Qt::ISODateWithMs)});
+    }
+    writeRows(filePath(QStringLiteral("expert_sessions.csv")),
+              {QStringLiteral("id"), QStringLiteral("projectName"), QStringLiteral("title"),
+               QStringLiteral("expertDomain"), QStringLiteral("createdAt"),
+               QStringLiteral("updatedAt")}, rows);
+}
+
+void FileRepository::saveExpertMessages(const std::vector<ExpertChatMessage>& messages) const {
+    std::vector<QStringList> rows;
+    for (const ExpertChatMessage& item : messages) {
+        item.validate();
+        rows.push_back({item.id, item.sessionId, item.senderType, item.senderName,
+                        item.badge, item.content, item.createdAt.toString(Qt::ISODateWithMs)});
+    }
+    writeRows(filePath(QStringLiteral("expert_messages.csv")),
+              {QStringLiteral("id"), QStringLiteral("sessionId"), QStringLiteral("senderType"),
+               QStringLiteral("senderName"), QStringLiteral("badge"), QStringLiteral("content"),
+               QStringLiteral("createdAt")}, rows);
 }
 
 } // namespace craftflow

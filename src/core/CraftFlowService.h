@@ -23,6 +23,8 @@ public:
     const std::vector<Quotation>& quotes() const;
     const std::vector<Milestone>& milestones() const;
     const std::vector<TeamMember>& teamMembers() const;
+    const std::vector<ExpertSession>& expertSessions() const;
+    const std::vector<ExpertChatMessage>& expertMessages() const;
     QString dataDirectory() const;
     std::vector<TrainingRecord> loadTrainingRecords(const QString& path = {}) const;
 
@@ -45,6 +47,11 @@ public:
     QString addTeamMember(TeamMember member);
     void updateTeamMember(TeamMember member);
     void removeTeamMember(const QString& id);
+    QString addExpertSession(const QString& projectName, const QString& title, int expertDomain);
+    void updateExpertSession(ExpertSession session);
+    void removeExpertSession(const QString& id);
+    QString addExpertMessage(ExpertChatMessage message);
+    std::vector<ExpertChatMessage> messagesForSession(const QString& sessionId) const;
 
     std::vector<SupplierRecommendation> recommendSuppliers(const RfqOrder& order) const;
     std::vector<QuoteAnalysis> analyzeQuotes(const QString& orderId,
@@ -60,6 +67,8 @@ private:
     std::vector<Quotation> m_quotes;
     std::vector<Milestone> m_milestones;
     std::vector<TeamMember> m_teamMembers;
+    std::vector<ExpertSession> m_expertSessions;
+    std::vector<ExpertChatMessage> m_expertMessages;
 
     static QString newId(const QString& prefix);
     static bool sameCategory(const QString& left, const QString& right);

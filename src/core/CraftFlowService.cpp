@@ -28,6 +28,19 @@ void CraftFlowService::load() {
         m_teamMembers.push_back(owner);
         m_repository.saveTeamMembers(m_teamMembers);
     }
+    m_expertSessions = m_repository.loadExpertSessions();
+    m_expertMessages = m_repository.loadExpertMessages();
+    if (m_expertSessions.empty()) {
+        ExpertSession session;
+        session.id = QStringLiteral("SES-LOCAL-001");
+        session.projectName = QStringLiteral("默认项目");
+        session.title = QStringLiteral("新对话");
+        session.expertDomain = 0;
+        session.createdAt = QDateTime::currentDateTime();
+        session.updatedAt = session.createdAt;
+        m_expertSessions.push_back(session);
+        m_repository.saveExpertSessions(m_expertSessions);
+    }
     validateData();
 }
 
@@ -37,6 +50,8 @@ void CraftFlowService::saveAll() const {
     m_repository.saveQuotes(m_quotes);
     m_repository.saveMilestones(m_milestones);
     m_repository.saveTeamMembers(m_teamMembers);
+    m_repository.saveExpertSessions(m_expertSessions);
+    m_repository.saveExpertMessages(m_expertMessages);
 }
 
 void CraftFlowService::validateData() const {
@@ -45,6 +60,8 @@ void CraftFlowService::validateData() const {
     QSet<QString> quoteIds;
     QSet<QString> milestoneIds;
     QSet<QString> memberIds;
+    QSet<QString> sessionIds;
+    QSet<QString> messageIds;
     for (const RfqOrder& order : m_orders) {
         if (orderIds.contains(order.id)) {
             throw ImportException(QStringLiteral("订单编号重复：%1").arg(order.id));
@@ -100,6 +117,24 @@ void CraftFlowService::validateData() const {
     if (activeMembers == 0) {
         throw ImportException(QStringLiteral("协作团队至少需要一名启用状态的成员。"));
     }
+    for (const ExpertSession& session : m_expertSessions) {
+        if (sessionIds.contains(session.id)) {
+            throw ImportException(QStringLiteral("专家会话编号重复：%1").arg(session.id));
+        }
+        sessionIds.insert(session.id);
+        session.validate();
+    }
+    for (const ExpertChatMessage& message : m_expertMessages) {
+        if (messageIds.contains(message.id)) {
+            throw ImportException(QStringLiteral("专家消息编号重复：%1").arg(message.id));
+        }
+        if (!sessionIds.contains(message.sessionId)) {
+            throw ImportException(QStringLiteral("专家消息 %1 引用了不存在的会话 %2。")
+                                      .arg(message.id, message.sessionId));
+        }
+        messageIds.insert(message.id);
+        message.validate();
+    }
 }
 
 const std::vector<RfqOrder>& CraftFlowService::orders() const { return m_orders; }
@@ -107,6 +142,8 @@ const std::vector<Supplier>& CraftFlowService::suppliers() const { return m_supp
 const std::vector<Quotation>& CraftFlowService::quotes() const { return m_quotes; }
 const std::vector<Milestone>& CraftFlowService::milestones() const { return m_milestones; }
 const std::vector<TeamMember>& CraftFlowService::teamMembers() const { return m_teamMembers; }
+const std::vector<ExpertSession>& CraftFlowService::expertSessions() const { return m_expertSessions; }
+const std::vector<ExpertChatMessage>& CraftFlowService::expertMessages() const { return m_expertMessages; }
 QString CraftFlowService::dataDirectory() const { return m_repository.dataDirectory(); }
 
 std::vector<TrainingRecord> CraftFlowService::loadTrainingRecords(const QString& path) const {
@@ -374,6 +411,85 @@ void CraftFlowService::removeTeamMember(const QString& id) {
                                        [&id](const TeamMember& item) { return item.id == id; }),
                         m_teamMembers.end());
     m_repository.saveTeamMembers(m_teamMembers);
+}
+
+QString CraftFlowService::addExpertSession(const QString& projectName,
+                                           const QString& title,
+                                           int expertDomain) {
+    ExpertSession session;
+    session.id = newId(QStringLiteral("SES"));
+    session.projectName = projectName.trimmed();
+    session.title = title.trimmed();
+    session.expertDomain = expertDomain;
+    session.createdAt = QDateTime::currentDateTime();
+    session.updatedAt = session.createdAt;
+    session.validate();
+    m_expertSessions.push_back(session);
+    m_repository.saveExpertSessions(m_expertSessions);
+    return session.id;
+}
+
+void CraftFlowService::updateExpertSession(ExpertSession session) {
+    session.updatedAt = QDateTime::currentDateTime();
+    session.validate();
+    const auto it = std::find_if(m_expertSessions.begin(), m_expertSessions.end(),
+                                 [&session](const ExpertSession& item) { return item.id == session.id; });
+    if (it == m_expertSessions.end()) {
+        throw ValidationException(QStringLiteral("要修改的专家会话不存在：%1").arg(session.id));
+    }
+    *it = session;
+    m_repository.saveExpertSessions(m_expertSessions);
+}
+
+void CraftFlowService::removeExpertSession(const QString& id) {
+    const auto target = std::find_if(m_expertSessions.cbegin(), m_expertSessions.cend(),
+                                     [&id](const ExpertSession& item) { return item.id == id; });
+    if (target == m_expertSessions.cend()) {
+        throw ValidationException(QStringLiteral("要删除的专家会话不存在：%1").arg(id));
+    }
+    m_expertSessions.erase(std::remove_if(m_expertSessions.begin(), m_expertSessions.end(),
+                                          [&id](const ExpertSession& item) { return item.id == id; }),
+                           m_expertSessions.end());
+    m_expertMessages.erase(std::remove_if(m_expertMessages.begin(), m_expertMessages.end(),
+                                          [&id](const ExpertChatMessage& item) { return item.sessionId == id; }),
+                           m_expertMessages.end());
+    if (m_expertSessions.empty()) {
+        addExpertSession(QStringLiteral("默认项目"), QStringLiteral("新对话"), 0);
+    }
+    saveAll();
+}
+
+QString CraftFlowService::addExpertMessage(ExpertChatMessage message) {
+    if (message.id.trimmed().isEmpty()) {
+        message.id = newId(QStringLiteral("MSG"));
+    }
+    if (!message.createdAt.isValid()) {
+        message.createdAt = QDateTime::currentDateTime();
+    }
+    message.validate();
+    const bool sessionExists = std::any_of(
+        m_expertSessions.cbegin(), m_expertSessions.cend(),
+        [&message](const ExpertSession& session) { return session.id == message.sessionId; });
+    if (!sessionExists) {
+        throw ValidationException(QStringLiteral("消息关联的专家会话不存在：%1").arg(message.sessionId));
+    }
+    m_expertMessages.push_back(message);
+    m_repository.saveExpertMessages(m_expertMessages);
+    return message.id;
+}
+
+std::vector<ExpertChatMessage> CraftFlowService::messagesForSession(const QString& sessionId) const {
+    std::vector<ExpertChatMessage> result;
+    for (const ExpertChatMessage& message : m_expertMessages) {
+        if (message.sessionId == sessionId) {
+            result.push_back(message);
+        }
+    }
+    std::sort(result.begin(), result.end(), [](const ExpertChatMessage& left,
+                                               const ExpertChatMessage& right) {
+        return left.createdAt < right.createdAt;
+    });
+    return result;
 }
 
 bool CraftFlowService::sameCategory(const QString& left, const QString& right) {
