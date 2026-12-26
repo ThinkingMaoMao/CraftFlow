@@ -6,6 +6,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Core Network Widgets)
@@ -44,12 +45,19 @@ qt_add_executable(CraftFlow WIN32
     src/ui/ManagementPages.h
     src/ui/ManagementPages.cpp
     src/ui/LoginDialog.h
+    src/ui/LightPalette.h
     src/ui/LoginDialog.cpp
+    src/ui/ClickSoundPlayer.h
+    src/ui/ClickSoundPlayer.cpp
+    resources.qrc
     src/ui/MainWindow.h
     src/ui/MainWindow.cpp
     src/app.rc
 )
 target_link_libraries(CraftFlow PRIVATE craftflow_core Qt6::Widgets)
+if(WIN32)
+    target_link_libraries(CraftFlow PRIVATE winmm)
+endif()
 
 add_executable(craftflow_tests
     tests/test_core.cpp

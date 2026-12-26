@@ -1,6 +1,7 @@
 #include "infra/FileRepository.h"
 #include "infra/AccountService.h"
 #include "ui/LoginDialog.h"
+#include "ui/LightPalette.h"
 #include "ui/MainWindow.h"
 
 #include <QApplication>
@@ -17,6 +18,7 @@ int main(int argc, char* argv[]) {
     QApplication::setOrganizationName(QStringLiteral("CraftFlow Team"));
     QCoreApplication::setApplicationVersion(QStringLiteral("0.1.0"));
     QApplication::setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
+    craftflow::ui::installLightPalette();
 
     try {
         QDir searchDirectory(QCoreApplication::applicationDirPath());
@@ -31,9 +33,12 @@ int main(int argc, char* argv[]) {
             }
         }
         craftflow::AccountService accounts(dataRoot.filePath(QStringLiteral("runtime/accounts.csv")));
-        craftflow::ui::LoginDialog login(accounts);
-        if (login.exec() != QDialog::Accepted) {
-            return 0;
+        {
+            craftflow::ui::LoginDialog login(
+                accounts, dataRoot.filePath(QStringLiteral("runtime")));
+            if (login.exec() != QDialog::Accepted) {
+                return 0;
+            }
         }
         craftflow::FileRepository repository(dataRoot.filePath(QStringLiteral("runtime")),
                                              dataRoot.filePath(QStringLiteral("seed")));

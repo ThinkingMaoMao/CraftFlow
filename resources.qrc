@@ -1,0 +1,12 @@
+<RCC>
+    <qresource prefix="/ui">
+        <file alias="backdrop.svg">resources/ui/backdrop.svg</file>
+        <file alias="mark.svg">resources/ui/mark.svg</file>
+        <file alias="navigation.svg">resources/ui/navigation.svg</file>
+        <file alias="dispatch.svg">resources/ui/dispatch.svg</file>
+        <file alias="dropdown.svg">resources/ui/dropdown.svg</file>
+        <file alias="switchOn.svg">resources/ui/switchOn.svg</file>
+        <file alias="switchOff.svg">resources/ui/switchOff.svg</file>
+    </qresource>
+</RCC>
+

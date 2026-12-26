@@ -12,13 +12,17 @@
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
-#include <QMap>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QSignalBlocker>
+#include <QSplitter>
 #include <QTableWidget>
+#include <QTextBlockFormat>
 #include <QTextBrowser>
+#include <QTextCursor>
+#include <QTextDocument>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -29,61 +33,33 @@
 namespace craftflow::ui {
 namespace {
 
-QString pageStyle() {
-    return QStringLiteral(R"QSS(
-        QFrame#introBanner {
-            background: #e9f1ff; border: 1px solid #cbddfc; border-radius: 13px;
-        }
-        QLabel#introTitle { color: #173861; font-size: 15px; font-weight: 750; }
-        QLabel#introBody { color: #536b8c; font-size: 12px; }
-        QFrame#workspacePanel {
-            background: #ffffff; border: 1px solid #dfe7f1; border-radius: 14px;
-        }
-        QLabel#panelTitle { color: #172d4d; font-size: 15px; font-weight: 750; }
-        QLabel#muted { color: #7b8ca5; }
-        QTextBrowser {
-            background: #f8fafd; border: 1px solid #e0e8f1; border-radius: 12px;
-            color: #243956; padding: 10px;
-        }
-        QLineEdit, QComboBox {
-            background: #ffffff; border: 1px solid #d8e2ee; border-radius: 9px;
-            padding: 8px 10px; color: #203654;
-        }
-        QLineEdit:focus, QComboBox:focus { border: 1px solid #2f6fed; }
-        QPushButton {
-            background: #ffffff; border: 1px solid #d8e2ee; border-radius: 8px;
-            color: #314864; padding: 7px 12px; font-weight: 600;
-        }
-        QPushButton:hover { background: #f1f6fd; border-color: #b9cbff; }
-        QPushButton[role="primary"] { background: #2f6fed; color: white; border-color: #2f6fed; }
-        QPushButton[role="accent"] { background: #ff7a45; color: white; border-color: #ff7a45; }
-        QPushButton:disabled { background: #eef2f7; color: #9eacbd; border-color: #e1e8f0; }
-        QTreeWidget {
-            background: #ffffff; border: 1px solid #e3eaf2; border-radius: 9px;
-            outline: none; padding: 4px;
-        }
-        QTreeWidget::item { height: 34px; border-radius: 6px; padding-left: 4px; }
-        QTreeWidget::item:selected { background: #e8f0ff; color: #1d477e; }
-        QTableWidget {
-            background: #ffffff; alternate-background-color: #f8fafd; border: none;
-            selection-background-color: #e8f0ff; selection-color: #1d477e; outline: none;
-        }
-        QHeaderView::section {
-            background: #f1f5fa; color: #62758f; border: none; padding: 7px;
-            font-weight: 700;
-        }
-    )QSS");
+QFrame* makePanel() {
+    auto* panel = new QFrame;
+    panel->setObjectName(QStringLiteral("card"));
+    return panel;
 }
 
-QFrame* makePanel(QWidget* parent = nullptr) {
-    auto* panel = new QFrame(parent);
-    panel->setObjectName(QStringLiteral("workspacePanel"));
-    return panel;
+QLabel* textLabel(const QString& text, const QString& role) {
+    auto* label = new QLabel(text);
+    label->setProperty("role", role);
+    label->setObjectName(role);
+    label->setTextFormat(Qt::PlainText);
+    label->setWordWrap(true);
+    return label;
+}
+
+void describeSession(QTreeWidgetItem* item, const ExpertSession& session) {
+    const QString expert = expertDomainLabel(static_cast<ExpertDomain>(session.expertDomain));
+    item->setText(0, session.title);
+    item->setToolTip(0, QStringLiteral("%1 · %2").arg(session.title, expert).toHtmlEscaped());
+    item->setData(0, Qt::UserRole, session.id);
+    item->setData(0, Qt::UserRole + 1, session.title + QLatin1Char(' ') + expert);
 }
 
 void setMemberCell(QTableWidget* table, int row, int column,
                    const QString& text, const QVariant& id = {}) {
     auto* item = new QTableWidgetItem(text);
+    item->setToolTip(text.toHtmlEscaped());
     if (id.isValid()) {
         item->setData(Qt::UserRole, id);
     }
@@ -91,12 +67,11 @@ void setMemberCell(QTableWidget* table, int row, int column,
 }
 
 QColor badgeColor(const QString& badge) {
-    if (badge == QStringLiteral("BUY")) return QColor("#16866f");
-    if (badge == QStringLiteral("SKU")) return QColor("#e36d35");
-    if (badge == QStringLiteral("IP")) return QColor("#7467f2");
-    if (badge == QStringLiteral("PMO")) return QColor("#52637d");
-    if (badge == QStringLiteral("USER")) return QColor("#2f6fed");
-    return QColor("#2f6fed");
+    if (badge == QStringLiteral("BUY") || badge == QStringLiteral("DEC")) return QColor("#08796D");
+    if (badge == QStringLiteral("SKU")) return QColor("#9D5E1C");
+    if (badge == QStringLiteral("IP")) return QColor("#644DC7");
+    if (badge == QStringLiteral("PMO")) return QColor("#475D77");
+    return QColor("#2E60E8");
 }
 
 bool containsAny(const QString& text, const QStringList& keywords) {
@@ -109,10 +84,13 @@ bool containsAny(const QString& text, const QStringList& keywords) {
 std::optional<TeamMember> runMemberDialog(QWidget* parent, const TeamMember* existing) {
     QDialog dialog(parent);
     dialog.setWindowTitle(existing ? QStringLiteral("编辑协作成员") : QStringLiteral("新增协作成员"));
-    dialog.setMinimumWidth(480);
+    dialog.setMinimumWidth(488);
     auto* root = new QVBoxLayout(&dialog);
+    root->setContentsMargins(24, 22, 24, 22);
+    root->setSpacing(22);
     auto* form = new QFormLayout;
-    form->setSpacing(11);
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    form->setSpacing(15);
     auto* name = new QLineEdit(existing ? existing->name : QString());
     auto* role = new QComboBox;
     role->setEditable(true);
@@ -131,6 +109,7 @@ std::optional<TeamMember> runMemberDialog(QWidget* parent, const TeamMember* exi
     root->addLayout(form);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
     buttons->button(QDialogButtonBox::Save)->setText(QStringLiteral("保存成员"));
+    buttons->button(QDialogButtonBox::Save)->setProperty("role", QStringLiteral("primary"));
     buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
@@ -161,147 +140,127 @@ ExpertWorkspace::ExpertWorkspace(CraftFlowService& service,
       m_createProjectCallback(std::move(createProjectCallback)),
       m_changedCallback(std::move(changedCallback)),
       m_returnToInboxCallback(std::move(returnToInboxCallback)) {
-    setStyleSheet(pageStyle());
+    setObjectName(QStringLiteral("pageCanvas"));
     buildInterface();
     reload();
 }
 
 void ExpertWorkspace::buildInterface() {
-    auto* root = new QVBoxLayout(this);
-    root->setContentsMargins(28, 22, 28, 28);
-    root->setSpacing(14);
+    auto* root = new QHBoxLayout(this);
+    root->setContentsMargins(24, 20, 24, 24);
 
-    auto* intro = new QFrame;
-    intro->setObjectName(QStringLiteral("introBanner"));
-    auto* introLayout = new QHBoxLayout(intro);
-    introLayout->setContentsMargins(18, 12, 18, 12);
-    auto* introText = new QVBoxLayout;
-    auto* introTitle = new QLabel(QStringLiteral("AI 行动规划 · 当前出口项目下的专家讨论与任务生成"));
-    introTitle->setObjectName(QStringLiteral("introTitle"));
-    auto* introBody = new QLabel(QStringLiteral(
-        "左侧是当前出口项目的多个对话，每个对话可单独选择财务、采购、选品、合规专家。"
-        "专家依据内置规则读取当前项目的产品规格、预算、供应商、报价和任务，不是在线大模型；把软件复制给别人后仍可离线分析，不需要 API Key。"
-        "“为当前项目生成行动清单”会把建议保存为带负责人和期限的正式任务。"));
-    introBody->setObjectName(QStringLiteral("introBody"));
-    introBody->setWordWrap(true);
-    introText->addWidget(introTitle);
-    introText->addWidget(introBody);
-    introLayout->addLayout(introText, 1);
-    auto* localBadge = new QLabel(QStringLiteral("● 内置专家规则 · 离线可用"));
-    localBadge->setStyleSheet(QStringLiteral(
-        "background:#e5f7f1;color:#147d68;border-radius:11px;padding:5px 11px;font-weight:700;"));
-    introLayout->addWidget(localBadge);
-    root->addWidget(intro);
-
-    auto* body = new QHBoxLayout;
-    body->setSpacing(14);
+    auto* panes = new QSplitter(Qt::Horizontal);
+    panes->setChildrenCollapsible(false);
+    panes->setHandleWidth(16);
+    panes->setStyleSheet(QStringLiteral(
+        "QSplitter::handle { background: transparent; }"
+        "QSplitter::handle:hover { background: rgba(46,96,232,26); border-radius: 7px; }"));
+    root->addWidget(panes);
 
     auto* left = makePanel();
-    left->setFixedWidth(300);
+    left->setMinimumWidth(264);
     auto* leftLayout = new QVBoxLayout(left);
-    leftLayout->setContentsMargins(14, 14, 14, 14);
-    leftLayout->setSpacing(9);
+    leftLayout->setContentsMargins(16, 16, 16, 16);
+    leftLayout->setSpacing(12);
     auto* leftHeader = new QHBoxLayout;
-    auto* leftTitle = new QLabel(QStringLiteral("项目与对话"));
-    leftTitle->setObjectName(QStringLiteral("panelTitle"));
-    auto* localHint = new QLabel(QStringLiteral("随项目自动保存"));
-    localHint->setObjectName(QStringLiteral("muted"));
-    leftHeader->addWidget(leftTitle);
-    leftHeader->addStretch();
-    leftHeader->addWidget(localHint);
+    leftHeader->addWidget(textLabel(QStringLiteral("项目与对话"), QStringLiteral("sectionTitle")), 1);
+    auto* manageButton = new QPushButton(QStringLiteral("管理"));
+    manageButton->setAccessibleName(QStringLiteral("管理当前项目或对话"));
+    auto* manageMenu = new QMenu(manageButton);
+    manageMenu->addAction(QStringLiteral("重命名对话"), this, [this]() { renameActiveSession(); });
+    manageMenu->addAction(QStringLiteral("删除对话"), this, [this]() { deleteActiveSession(); });
+    manageMenu->addSeparator();
+    manageMenu->addAction(QStringLiteral("删除当前项目"), this, [this]() { deleteCurrentProject(); });
+    manageButton->setMenu(manageMenu);
+    leftHeader->addWidget(manageButton);
     leftLayout->addLayout(leftHeader);
 
     auto* createRow = new QHBoxLayout;
-    m_newProjectButton = new QPushButton(QStringLiteral("＋ 新建项目"));
-    m_newProjectButton->setProperty("role", QStringLiteral("accent"));
-    m_newConversationButton = new QPushButton(QStringLiteral("＋ 新建对话"));
+    createRow->setSpacing(8);
+    m_newProjectButton = new QPushButton(QStringLiteral("新建项目"));
+    m_newProjectButton->setToolTip(QStringLiteral("选择已有询盘或项目，新建专家对话"));
+    m_newConversationButton = new QPushButton(QStringLiteral("新建对话"));
     m_newConversationButton->setProperty("role", QStringLiteral("primary"));
-    createRow->addWidget(m_newProjectButton);
-    createRow->addWidget(m_newConversationButton);
+    m_newConversationButton->setToolTip(QStringLiteral("在当前项目下另开一段对话"));
+    createRow->addWidget(m_newProjectButton, 1);
+    createRow->addWidget(m_newConversationButton, 1);
     leftLayout->addLayout(createRow);
-    auto* createHint = new QLabel(QStringLiteral(
-        "点击“新建项目”可滚动选择客户询盘或正式项目，并为所选项目创建一个新对话。"
-        "项目立项中的“AI 分析是否可接”会自动选择对应询盘并创建评估对话。"));
-    createHint->setObjectName(QStringLiteral("muted"));
-    createHint->setWordWrap(true);
-    leftLayout->addWidget(createHint);
+
+    m_sessionSearch = new QLineEdit;
+    m_sessionSearch->setClearButtonEnabled(true);
+    m_sessionSearch->setPlaceholderText(QStringLiteral("搜索项目、客户或对话"));
+    m_sessionSearch->setAccessibleName(QStringLiteral("搜索项目、客户或对话"));
+    leftLayout->addWidget(m_sessionSearch);
+    m_searchHint = textLabel(QStringLiteral("没有匹配的项目或对话"), QStringLiteral("muted"));
+    m_searchHint->setVisible(false);
+    leftLayout->addWidget(m_searchHint);
 
     m_sessionTree = new QTreeWidget;
     m_sessionTree->setHeaderHidden(true);
     m_sessionTree->setIndentation(16);
-    m_sessionTree->setRootIsDecorated(true);
+    m_sessionTree->setTextElideMode(Qt::ElideRight);
+    m_sessionTree->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    m_sessionTree->setExpandsOnDoubleClick(false);
+    m_sessionTree->setMinimumHeight(155);
+    m_sessionTree->setStyleSheet(QStringLiteral(R"QSS(
+        QTreeWidget {
+            background: transparent; border: 0; outline: none; color: #355170;
+            padding: 5px 0; show-decoration-selected: 0;
+            selection-background-color: transparent; selection-color: #2052CD;
+        }
+        QTreeWidget::branch:selected { background: transparent; }
+        QTreeWidget::item { padding: 11px 5px; border-radius: 8px; }
+        QTreeWidget::item:hover { background: rgba(46,96,232,13); }
+        QTreeWidget::item:selected { background: rgba(46,96,232,27); color: #2052CD; }
+    )QSS"));
     leftLayout->addWidget(m_sessionTree, 1);
-
-    auto* editRow = new QHBoxLayout;
-    auto* rename = new QPushButton(QStringLiteral("重命名"));
-    auto* remove = new QPushButton(QStringLiteral("删除对话"));
-    auto* deleteProject = new QPushButton(QStringLiteral("删除当前项目"));
-    editRow->addWidget(rename);
-    editRow->addWidget(remove);
-    editRow->addWidget(deleteProject);
-    leftLayout->addLayout(editRow);
-
-    auto* teamButton = new QPushButton;
-    m_teamButtonText = new QLabel(QStringLiteral("协作团队 0/10 · 管理"));
-    m_teamButtonText->setStyleSheet(QStringLiteral("color:#294766;font-weight:700;"));
-    auto* teamLayout = new QHBoxLayout(teamButton);
-    teamLayout->setContentsMargins(10, 5, 10, 5);
-    teamLayout->addWidget(m_teamButtonText);
-    leftLayout->addWidget(teamButton);
-    auto* limitHint = new QLabel(QStringLiteral("1–10 人共享项目，至少保留一名启用成员"));
-    limitHint->setObjectName(QStringLiteral("muted"));
-    leftLayout->addWidget(limitHint);
-    body->addWidget(left);
+    m_teamButton = new QPushButton(QStringLiteral("管理团队"));
+    leftLayout->addWidget(m_teamButton);
+    panes->addWidget(left);
 
     auto* right = makePanel();
     auto* rightLayout = new QVBoxLayout(right);
-    rightLayout->setContentsMargins(16, 14, 16, 14);
-    rightLayout->setSpacing(10);
+    rightLayout->setContentsMargins(20, 20, 20, 18);
+    rightLayout->setSpacing(14);
     auto* chatHeader = new QHBoxLayout;
+    chatHeader->setSpacing(16);
     auto* chatTitles = new QVBoxLayout;
-    m_sessionTitle = new QLabel(QStringLiteral("请选择一个对话"));
-    m_sessionTitle->setObjectName(QStringLiteral("panelTitle"));
-    m_sessionMeta = new QLabel(QStringLiteral("每个对话独立保存专家选择与聊天内容"));
-    m_sessionMeta->setObjectName(QStringLiteral("muted"));
+    chatTitles->setSpacing(10);
+    m_sessionTitle = textLabel({}, QStringLiteral("sectionTitle"));
+    m_sessionMeta = textLabel({}, QStringLiteral("muted"));
+    QSizePolicy titlePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    titlePolicy.setHeightForWidth(true);
+    m_sessionTitle->setSizePolicy(titlePolicy);
+    m_sessionMeta->setSizePolicy(titlePolicy);
     chatTitles->addWidget(m_sessionTitle);
     chatTitles->addWidget(m_sessionMeta);
-    chatHeader->addLayout(chatTitles);
-    chatHeader->addStretch();
-    auto* expertLabel = new QLabel(QStringLiteral("本对话选择专家"));
-    expertLabel->setObjectName(QStringLiteral("muted"));
+    chatHeader->addLayout(chatTitles, 1);
     m_scopeCombo = new QComboBox;
-    m_scopeCombo->addItem(QStringLiteral("自动组队"), static_cast<int>(ExpertDomain::Auto));
-    m_scopeCombo->addItem(QStringLiteral("财务专家"), static_cast<int>(ExpertDomain::Finance));
-    m_scopeCombo->addItem(QStringLiteral("采购专家"), static_cast<int>(ExpertDomain::Procurement));
-    m_scopeCombo->addItem(QStringLiteral("选品专家"), static_cast<int>(ExpertDomain::ProductSelection));
-    m_scopeCombo->addItem(QStringLiteral("合规专家"), static_cast<int>(ExpertDomain::Compliance));
-    m_scopeCombo->setMinimumWidth(150);
-    chatHeader->addWidget(expertLabel);
+    for (const auto domain : {ExpertDomain::Auto, ExpertDomain::Finance, ExpertDomain::Procurement,
+                              ExpertDomain::ProductSelection, ExpertDomain::Compliance}) {
+        m_scopeCombo->addItem(expertDomainLabel(domain), static_cast<int>(domain));
+    }
+    m_scopeCombo->setMinimumWidth(146);
+    m_scopeCombo->setAccessibleName(QStringLiteral("本对话的专家"));
+    m_scopeCombo->setToolTip(QStringLiteral("选择专家，或按问题自动组队。每个对话单独保存选择。"));
     chatHeader->addWidget(m_scopeCombo);
     rightLayout->addLayout(chatHeader);
 
-    auto* expertStrip = new QHBoxLayout;
-    const QList<QPair<QString, QString>> experts = {
-        {QStringLiteral("FIN 财务"), QStringLiteral("#edf3ff")},
-        {QStringLiteral("BUY 采购"), QStringLiteral("#e8f7f2")},
-        {QStringLiteral("SKU 选品"), QStringLiteral("#fff1e8")},
-        {QStringLiteral("IP 合规"), QStringLiteral("#f2efff")},
-        {QStringLiteral("PMO 协调"), QStringLiteral("#eef2f7")}
-    };
-    for (const auto& item : experts) {
-        auto* label = new QLabel(item.first);
-        label->setStyleSheet(QStringLiteral(
-            "background:%1;color:#29415f;border-radius:10px;padding:5px 10px;font-weight:700;").arg(item.second));
-        expertStrip->addWidget(label);
-    }
-    expertStrip->addStretch();
-    rightLayout->addLayout(expertStrip);
-
     m_transcript = new QTextBrowser;
+    m_transcript->setOpenLinks(false);
     m_transcript->setOpenExternalLinks(false);
+    m_transcript->setAccessibleName(QStringLiteral("专家对话记录"));
+    m_transcript->setMinimumHeight(206);
+    m_transcript->setStyleSheet(QStringLiteral(
+        "QTextBrowser { background: rgba(243,248,255,158); border: 1px solid rgba(208,223,246,160);"
+        " border-radius: 14px; padding: 0; color: #182E4D; }"));
+    m_transcript->document()->setDocumentMargin(18);
     rightLayout->addWidget(m_transcript, 1);
 
-    auto* quickRow = new QHBoxLayout;
+    auto* actionRow = new QHBoxLayout;
+    actionRow->setSpacing(8);
+    auto* quickButton = new QPushButton(QStringLiteral("快捷提问"));
+    auto* quickMenu = new QMenu(quickButton);
     const QStringList quickQuestions = {
         QStringLiteral("分析当前财务风险"),
         QStringLiteral("采购供应商怎么选"),
@@ -309,44 +268,47 @@ void ExpertWorkspace::buildInterface() {
         QStringLiteral("检查认证和版权合规")
     };
     for (const QString& question : quickQuestions) {
-        auto* button = new QPushButton(question);
-        connect(button, &QPushButton::clicked, this, [this, question]() { askExperts(question); });
-        quickRow->addWidget(button);
+        quickMenu->addAction(question, this, [this, question]() { askExperts(question); });
     }
-    auto* planButton = new QPushButton(QStringLiteral("为当前项目生成行动清单"));
+    quickButton->setMenu(quickMenu);
+    actionRow->addWidget(quickButton);
+    auto* planButton = new QPushButton(QStringLiteral("生成行动清单"));
     planButton->setProperty("role", QStringLiteral("accent"));
+    planButton->setToolTip(QStringLiteral("将当前项目的行动清单写入交付与追踪，保留已有任务"));
     connect(planButton, &QPushButton::clicked, this, [this]() { generateActionPlan(); });
-    quickRow->addWidget(planButton);
+    actionRow->addWidget(planButton);
+    actionRow->addStretch();
     auto* returnButton = new QPushButton(QStringLiteral("返回项目立项"));
     connect(returnButton, &QPushButton::clicked, this, [this]() {
         if (m_returnToInboxCallback) m_returnToInboxCallback();
     });
-    quickRow->addWidget(returnButton);
-    quickRow->addStretch();
-    rightLayout->addLayout(quickRow);
+    actionRow->addWidget(returnButton);
+    rightLayout->addLayout(actionRow);
 
     auto* inputRow = new QHBoxLayout;
+    inputRow->setSpacing(10);
     m_questionEdit = new QLineEdit;
-    m_questionEdit->setPlaceholderText(QStringLiteral("在当前对话中向所选专家提问…"));
-    auto* sendButton = new QPushButton(QStringLiteral("发送给专家"));
+    m_questionEdit->setPlaceholderText(QStringLiteral("输入问题，按回车发送"));
+    m_questionEdit->setAccessibleName(QStringLiteral("向专家提问"));
+    auto* sendButton = new QPushButton(QStringLiteral("发送"));
     sendButton->setProperty("role", QStringLiteral("primary"));
+    sendButton->setMinimumWidth(84);
     inputRow->addWidget(m_questionEdit, 1);
     inputRow->addWidget(sendButton);
     rightLayout->addLayout(inputRow);
-    auto* disclaimer = new QLabel(QStringLiteral(
-        "专家结论基于当前项目事实与透明规则，不替代注册会计师、律师、实验室检测或真实市场调研。"));
-    disclaimer->setObjectName(QStringLiteral("muted"));
-    disclaimer->setWordWrap(true);
+    auto* disclaimer = textLabel(QStringLiteral("离线规则分析  ·  专家汇总团队数据，询盘结论针对当前项目。"),
+                                 QStringLiteral("muted"));
+    disclaimer->setToolTip(QStringLiteral("建议仅供参考。财务、法律和认证事项请由专业人员核实。"));
     rightLayout->addWidget(disclaimer);
-    body->addWidget(right, 1);
-    root->addLayout(body, 1);
+    panes->addWidget(right);
+    panes->setStretchFactor(0, 0);
+    panes->setStretchFactor(1, 1);
+    panes->setSizes({312, 760});
 
+    connect(m_sessionSearch, &QLineEdit::textChanged, this, [this]() { filterSessions(); });
     connect(m_newProjectButton, &QPushButton::clicked, this, [this]() { addProject(); });
     connect(m_newConversationButton, &QPushButton::clicked, this, [this]() { addConversation(); });
-    connect(rename, &QPushButton::clicked, this, [this]() { renameActiveSession(); });
-    connect(remove, &QPushButton::clicked, this, [this]() { deleteActiveSession(); });
-    connect(deleteProject, &QPushButton::clicked, this, [this]() { deleteCurrentProject(); });
-    connect(teamButton, &QPushButton::clicked, this, [this]() { openTeamManager(); });
+    connect(m_teamButton, &QPushButton::clicked, this, [this]() { openTeamManager(); });
     connect(m_scopeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, [this](int) { updateExpertSelection(); });
     connect(m_questionEdit, &QLineEdit::returnPressed,
@@ -354,73 +316,65 @@ void ExpertWorkspace::buildInterface() {
     connect(sendButton, &QPushButton::clicked,
             this, [this]() { askExperts(m_questionEdit->text()); });
     connect(m_sessionTree, &QTreeWidget::currentItemChanged, this,
-            [this](QTreeWidgetItem* current, QTreeWidgetItem*) {
-                if (!current) {
-                    return;
-                }
-                const QString id = current->data(0, Qt::UserRole).toString();
+            [this](QTreeWidgetItem* item, QTreeWidgetItem*) {
+                if (!item) return;
+                const QString id = item->data(0, Qt::UserRole).toString();
                 if (!id.isEmpty()) {
                     selectSession(id);
-                } else {
-                    const QString projectId = current->data(0, Qt::UserRole + 2).toString();
-                    if (!projectId.isEmpty()) {
+                    return;
+                }
+                // Follow the project in place: deleting a clicked tree node inside this
+                // handler also invalidates the view's pending mouse events.
+                auto* project = item->parent() ? item->parent() : item;
+                project->setExpanded(true);
+                for (int i = 0; i < project->childCount(); ++i) {
+                    auto* child = project->child(i);
+                    if (child->isHidden()) continue;
+                    if (child->data(0, Qt::UserRole).toString().isEmpty()) {
                         try {
-                            QString sessionId;
-                            for (const ExpertSession& session : m_service.expertSessions()) {
-                                if (session.projectId == projectId) {
-                                    sessionId = session.id;
-                                    break;
-                                }
-                            }
-                            if (sessionId.isEmpty()) {
-                                const RfqOrder& project = m_service.requireOrder(projectId);
-                                sessionId = m_service.addExpertSession(
-                                    project.id, project.title, QStringLiteral("新对话"), 0);
-                            }
-                            m_activeProjectId = projectId;
-                            m_activeSessionId = sessionId;
-                            refreshSessions(sessionId);
+                            const auto& order = m_service.requireOrder(project->data(0, Qt::UserRole + 2).toString());
+                            m_service.addExpertSession(order.id, order.title, QStringLiteral("新对话"), 0);
+                            describeSession(child, m_service.expertSessions().back());
                         } catch (const std::exception& error) {
                             QMessageBox::critical(this, QStringLiteral("选择项目"), QString::fromUtf8(error.what()));
+                            return;
                         }
                     }
-                }
-            });
-    connect(m_sessionTree, &QTreeWidget::itemDoubleClicked, this,
-            [this](QTreeWidgetItem* item, int) {
-                if (item && item->data(0, Qt::UserRole).toString().isEmpty() && item->childCount() > 0) {
-                    m_sessionTree->setCurrentItem(item->child(0));
+                    if (child == item) {
+                        selectSession(child->data(0, Qt::UserRole).toString());
+                    } else {
+                        m_sessionTree->setCurrentItem(child);
+                    }
+                    return;
                 }
             });
 }
 
 void ExpertWorkspace::reload() {
     refreshSessions(m_activeSessionId);
-    const int count = static_cast<int>(m_service.teamMembers().size());
-    m_teamButtonText->setText(QStringLiteral("协作团队 %1/10 · 点击管理成员").arg(count));
 }
 
 void ExpertWorkspace::setActiveProject(const QString& projectId) {
-    m_activeProjectId = projectId;
-    if (m_activeProjectId.isEmpty()) {
+    if (m_activeProjectId != projectId) {
         m_activeSessionId.clear();
-        refreshSessions();
-        return;
+        m_sessionSearch->clear();
     }
-    const auto existing = std::find_if(m_service.expertSessions().cbegin(), m_service.expertSessions().cend(),
-                                       [this](const ExpertSession& session) {
-                                           return session.projectId == m_activeProjectId;
-                                       });
-    if (existing == m_service.expertSessions().cend()) {
-        try {
-            const RfqOrder& project = m_service.requireOrder(m_activeProjectId);
-            m_activeSessionId = m_service.addExpertSession(
-                project.id, project.title, QStringLiteral("新对话"), 0);
-        } catch (const std::exception&) {
-            m_activeSessionId.clear();
+    m_activeProjectId = projectId;
+    if (!projectId.isEmpty()) {
+        const auto& sessions = m_service.expertSessions();
+        const auto existing = std::find_if(sessions.cbegin(), sessions.cend(),
+            [&projectId](const ExpertSession& session) { return session.projectId == projectId; });
+        if (existing == sessions.cend()) {
+            try {
+                const auto& project = m_service.requireOrder(projectId);
+                m_activeSessionId = m_service.addExpertSession(project.id, project.title, QStringLiteral("新对话"), 0);
+            } catch (const std::exception&) {
+                m_activeProjectId.clear();
+                m_activeSessionId.clear();
+            }
         }
     }
-    refreshSessions(m_activeSessionId);
+    reload();
 }
 
 void ExpertWorkspace::analyzeInquiry(const QString& projectId) {
@@ -440,6 +394,7 @@ void ExpertWorkspace::analyzeInquiry(const QString& projectId) {
                 inquiry.id, inquiry.title, sessionTitle, 0);
         }
         m_activeSessionId = sessionId;
+        m_sessionSearch->clear();
         refreshSessions(sessionId);
 
         const QString question = QStringLiteral(
@@ -453,7 +408,7 @@ void ExpertWorkspace::analyzeInquiry(const QString& projectId) {
         userMessage.content = question;
         userMessage.createdAt = QDateTime::currentDateTime();
         m_service.addExpertMessage(userMessage);
-        appendUserMessage(question);
+        appendMessage(userMessage);
         for (const ExpertOpinion& opinion : opinions) {
             ExpertChatMessage message;
             message.sessionId = sessionId;
@@ -464,7 +419,7 @@ void ExpertWorkspace::analyzeInquiry(const QString& projectId) {
             message.content = opinion.content;
             message.createdAt = QDateTime::currentDateTime();
             m_service.addExpertMessage(message);
-            appendExpertMessage(opinion.expertName, opinion.badge, opinion.role, opinion.content);
+            appendMessage(message);
         }
 
         QStringList issues;
@@ -521,7 +476,7 @@ void ExpertWorkspace::analyzeInquiry(const QString& projectId) {
         decision.content = finalMessage;
         decision.createdAt = QDateTime::currentDateTime();
         m_service.addExpertMessage(decision);
-        appendExpertMessage(decision.senderName, decision.badge, QStringLiteral("询盘结论"), finalMessage);
+        appendMessage(decision);
         m_transcript->verticalScrollBar()->setValue(m_transcript->verticalScrollBar()->maximum());
     } catch (const std::exception& error) {
         QMessageBox::critical(this, QStringLiteral("AI 分析询盘"), QString::fromUtf8(error.what()));
@@ -530,62 +485,71 @@ void ExpertWorkspace::analyzeInquiry(const QString& projectId) {
 
 void ExpertWorkspace::refreshSessions(const QString& preferredId) {
     const QSignalBlocker blocker(m_sessionTree);
+    m_teamButton->setText(QStringLiteral("管理团队  ·  %1 / 10 人").arg(m_service.teamMembers().size()));
     m_sessionTree->clear();
-    QTreeWidgetItem* preferredItem = nullptr;
-    QTreeWidgetItem* firstSessionItem = nullptr;
+    QTreeWidgetItem* target = nullptr;
     for (const RfqOrder& project : m_service.orders()) {
         auto* projectItem = new QTreeWidgetItem(m_sessionTree);
-        projectItem->setText(0, project.projectType + QStringLiteral(" · ") +
-                                 project.title + QStringLiteral(" · ") + project.status);
-        projectItem->setData(0, Qt::UserRole + 1, QStringLiteral("project"));
+        const QString description = QStringLiteral("%1 · %2 · %3\n%4 · %5")
+            .arg(project.id, project.status, project.projectType, project.title, project.buyer);
+        projectItem->setText(0, project.title);
+        projectItem->setToolTip(0, description.toHtmlEscaped().replace('\n', QStringLiteral("<br>")));
+        projectItem->setData(0, Qt::UserRole + 1, description);
         projectItem->setData(0, Qt::UserRole + 2, project.id);
-        QFont projectFont = projectItem->font(0);
-        projectFont.setBold(true);
+        QFont projectFont;
+        projectFont.setWeight(QFont::DemiBold);
         projectItem->setFont(0, projectFont);
-        projectItem->setExpanded(true);
-        bool hasSession = false;
         for (const ExpertSession& session : m_service.expertSessions()) {
-            if (session.projectId != project.id) {
-                continue;
-            }
-            hasSession = true;
+            if (session.projectId != project.id) continue;
             auto* child = new QTreeWidgetItem(projectItem);
-            child->setText(0, session.title + QStringLiteral(" · ") + expertDomainLabel(
-                static_cast<ExpertDomain>(session.expertDomain)));
-            child->setData(0, Qt::UserRole, session.id);
-            if (session.id == preferredId || (preferredId.isEmpty() && session.id == m_activeSessionId)) {
-                preferredItem = child;
-            }
-            if (!firstSessionItem) {
-                firstSessionItem = child;
+            describeSession(child, session);
+            if (session.id == preferredId ||
+                (!target && (m_activeProjectId.isEmpty() || project.id == m_activeProjectId))) {
+                target = child;
             }
         }
-        if (!hasSession) {
+        if (!projectItem->childCount()) {
             auto* empty = new QTreeWidgetItem(projectItem);
-            empty->setText(0, QStringLiteral("暂无对话 · 点击项目节点创建"));
-            empty->setData(0, Qt::UserRole + 2, project.id);
+            empty->setText(0, QStringLiteral("点击新建对话"));
         }
     }
-    QTreeWidgetItem* target = preferredItem ? preferredItem : firstSessionItem;
     if (target) {
+        target->parent()->setExpanded(true);
         m_sessionTree->setCurrentItem(target);
-        const QString targetId = target->data(0, Qt::UserRole).toString();
-        selectSession(targetId);
+        selectSession(target->data(0, Qt::UserRole).toString());
     } else {
         m_activeSessionId.clear();
         renderActiveSession();
     }
+    filterSessions();
+    if (target && !target->parent()->isHidden() && !target->isHidden()) {
+        m_sessionTree->scrollToItem(target);
+    }
 }
 
-QString ExpertWorkspace::selectedProjectName() const {
-    QTreeWidgetItem* item = m_sessionTree->currentItem();
-    if (!item) {
-        return QStringLiteral("默认项目");
+void ExpertWorkspace::filterSessions() {
+    const QSignalBlocker blocker(m_sessionTree);
+    const QString query = m_sessionSearch->text().trimmed();
+    int matches = 0;
+    for (int i = 0; i < m_sessionTree->topLevelItemCount(); ++i) {
+        auto* item = m_sessionTree->topLevelItem(i);
+        const bool projectMatch = query.isEmpty() ||
+            item->data(0, Qt::UserRole + 1).toString().contains(query, Qt::CaseInsensitive);
+        bool showProject = projectMatch;
+        for (int j = 0; j < item->childCount(); ++j) {
+            auto* child = item->child(j);
+            const bool showChild = projectMatch ||
+                child->data(0, Qt::UserRole + 1).toString().contains(query, Qt::CaseInsensitive);
+            child->setHidden(!showChild);
+            if (showChild) showProject = true;
+        }
+        item->setHidden(!showProject);
+        if (showProject) {
+            ++matches;
+            item->setExpanded(!query.isEmpty() || item->data(0, Qt::UserRole + 2).toString() == m_activeProjectId);
+        }
     }
-    if (item->parent()) {
-        return item->parent()->text(0);
-    }
-    return item->text(0);
+    m_searchHint->setVisible(matches == 0 && !query.isEmpty());
 }
 
 QString ExpertWorkspace::activeSessionId() const {
@@ -604,9 +568,14 @@ void ExpertWorkspace::selectSession(const QString& sessionId) {
     m_activeSessionId = sessionId;
     m_loadingSession = true;
     const ExpertSession session = *it;
-    m_sessionTitle->setText(session.projectName + QStringLiteral(" / ") + session.title);
-    m_sessionMeta->setText(QStringLiteral("创建于 %1 · 本对话独立保存专家选择与消息")
-                               .arg(session.createdAt.toString(QStringLiteral("yyyy-MM-dd HH:mm"))));
+    m_activeProjectId = session.projectId;
+    const auto& project = m_service.requireOrder(session.projectId);
+    m_sessionTitle->setText(project.title);
+    m_sessionTitle->setToolTip(QStringLiteral("%1 · %2 · %3")
+        .arg(project.id, project.buyer, project.status).toHtmlEscaped());
+    m_sessionMeta->setText(QStringLiteral("%1  ·  %2").arg(session.title, project.status));
+    m_sessionMeta->setToolTip(QStringLiteral("创建于 %1 · 对话自动保存")
+        .arg(session.createdAt.toString(QStringLiteral("yyyy-MM-dd HH:mm"))));
     const int comboIndex = m_scopeCombo->findData(session.expertDomain);
     if (comboIndex >= 0) {
         m_scopeCombo->setCurrentIndex(comboIndex);
@@ -629,10 +598,10 @@ void ExpertWorkspace::updateExpertSelection() {
         updated.expertDomain = m_scopeCombo->currentData().toInt();
         m_service.updateExpertSession(updated);
         QTreeWidgetItem* current = m_sessionTree->currentItem();
-        if (current) {
-            current->setText(0, updated.title + QStringLiteral(" · ") + expertDomainLabel(
-                static_cast<ExpertDomain>(updated.expertDomain)));
+        if (current && current->data(0, Qt::UserRole).toString() == updated.id) {
+            describeSession(current, updated);
         }
+        if (m_transcript->document()->isEmpty()) renderActiveSession();
     } catch (const std::exception& error) {
         QMessageBox::critical(this, QStringLiteral("切换对话专家"), QString::fromUtf8(error.what()));
     }
@@ -641,45 +610,19 @@ void ExpertWorkspace::updateExpertSelection() {
 void ExpertWorkspace::renderActiveSession() {
     m_transcript->clear();
     if (m_activeSessionId.isEmpty()) {
-        m_transcript->setHtml(QStringLiteral("<p>请先新建一个项目或对话。</p>"));
+        m_sessionTitle->setText(m_activeProjectId.isEmpty() ? QStringLiteral("请选择一个项目")
+                                                           : m_service.requireOrder(m_activeProjectId).title);
+        m_sessionMeta->setText(QStringLiteral("暂无对话"));
+        m_sessionTitle->setToolTip({});
+        m_sessionMeta->setToolTip({});
+        m_transcript->setPlaceholderText(QStringLiteral("选择左侧项目或新建对话，即可与专家讨论。"));
         return;
     }
-    const auto messages = m_service.messagesForSession(m_activeSessionId);
-    if (messages.empty()) {
-        const ExpertSession* session = nullptr;
-        for (const ExpertSession& item : m_service.expertSessions()) {
-            if (item.id == m_activeSessionId) {
-                session = &item;
-                break;
-            }
-        }
-        m_transcript->setHtml(QStringLiteral(
-            "<div style='line-height:155%'><p><b>%1 · 新对话已准备</b><br>"
-            "当前选择的专家是 <b>%2</b>。你可以在左侧切换其他对话，也可以在本对话顶部更换专家；"
-            "每个对话都会分别保存专家选择和聊天内容。</p>"
-            "<p style='color:#7889a3'>例如：分析当前预算与最低报价成本，或让采购专家比较应援棒供应商。</p></div>")
-            .arg(session ? session->title.toHtmlEscaped() : QStringLiteral("对话"),
-                 expertDomainLabel(session ? static_cast<ExpertDomain>(session->expertDomain)
-                                           : ExpertDomain::Auto)));
-        return;
-    }
-    for (const ExpertChatMessage& message : messages) {
-        if (message.senderType == QStringLiteral("user")) {
-            m_transcript->append(QStringLiteral(
-                "<div style='margin:10px 0 8px 80px;padding:10px 12px;background:#2f6fed;color:white;"
-                "border-radius:10px'><b>%1</b><br>%2</div>")
-                .arg(message.senderName.toHtmlEscaped(), message.content.toHtmlEscaped().replace('\n', QStringLiteral("<br>"))));
-        } else {
-            QString content = message.content.toHtmlEscaped();
-            content.replace('\n', QStringLiteral("<br>"));
-            const QString accent = badgeColor(message.badge).name();
-            m_transcript->append(QStringLiteral(
-                "<div style='margin:8px 70px 8px 0;padding:11px 13px;background:#ffffff;"
-                "border-left:4px solid %1;border-radius:9px'>"
-                "<span style='background:%1;color:white;border-radius:8px;padding:3px 7px;font-weight:700'>%2</span> "
-                "<b>%3</b><br><br>%4</div>")
-                .arg(accent, message.badge.toHtmlEscaped(), message.senderName.toHtmlEscaped(), content));
-        }
+    m_transcript->setPlaceholderText(QStringLiteral(
+        "已选择%1\n\n输入问题，或从“快捷提问”中选择财务、采购、选品和合规问题。\n\n"
+        "需要安排分工时，点击“生成行动清单”，可在“交付与追踪”查看任务。").arg(m_scopeCombo->currentText()));
+    for (const ExpertChatMessage& message : m_service.messagesForSession(m_activeSessionId)) {
+        appendMessage(message);
     }
     m_transcript->verticalScrollBar()->setValue(m_transcript->verticalScrollBar()->maximum());
 }
@@ -698,6 +641,7 @@ void ExpertWorkspace::addProject() {
             order.id, order.title, QStringLiteral("新对话"), 0);
         m_activeProjectId = projectId;
         m_activeSessionId = sessionId;
+        m_sessionSearch->clear();
         refreshSessions(sessionId);
     } catch (const std::exception& error) {
         QMessageBox::critical(this, QStringLiteral("选择待立项询盘"), QString::fromUtf8(error.what()));
@@ -720,6 +664,7 @@ void ExpertWorkspace::addConversation() {
             return;
         }
         const QString id = m_service.addExpertSession(project.id, project.title, title, 0);
+        m_sessionSearch->clear();
         refreshSessions(id);
     } catch (const std::exception& error) {
         QMessageBox::critical(this, QStringLiteral("新建对话"), QString::fromUtf8(error.what()));
@@ -747,6 +692,7 @@ void ExpertWorkspace::renameActiveSession() {
         ExpertSession updated = *it;
         updated.title = title;
         m_service.updateExpertSession(updated);
+        m_sessionSearch->clear();
         refreshSessions(id);
     } catch (const std::exception& error) {
         QMessageBox::critical(this, QStringLiteral("重命名对话"), QString::fromUtf8(error.what()));
@@ -801,21 +747,20 @@ void ExpertWorkspace::deleteCurrentProject() {
 
 void ExpertWorkspace::openTeamManager() {
     QDialog dialog(this);
-    dialog.setWindowTitle(QStringLiteral("管理 1–10 人协作团队"));
-    dialog.resize(780, 480);
+    dialog.setWindowTitle(QStringLiteral("管理协作团队"));
+    dialog.resize(780, 510);
     auto* root = new QVBoxLayout(&dialog);
-    auto* title = new QLabel(QStringLiteral("共享项目团队成员"));
-    title->setObjectName(QStringLiteral("panelTitle"));
-    root->addWidget(title);
-    auto* hint = new QLabel(QStringLiteral(
-        "同一个账号下的 1–10 名成员共享本地业务数据。成员角色用于分工，不代表 GitHub 权限或系统登录凭据。"));
-    hint->setObjectName(QStringLiteral("muted"));
-    hint->setWordWrap(true);
-    root->addWidget(hint);
+    root->setContentsMargins(24, 22, 24, 22);
+    root->setSpacing(14);
+    auto* heading = new QHBoxLayout;
+    heading->addWidget(textLabel(QStringLiteral("团队成员"), QStringLiteral("sectionTitle")), 1);
     auto* capacity = new QLabel;
     capacity->setStyleSheet(QStringLiteral(
-        "background:#edf3ff;color:#2d5fc5;border-radius:9px;padding:4px 9px;font-weight:700;"));
-    root->addWidget(capacity, 0, Qt::AlignLeft);
+        "background:#E1F7F1;color:#08796D;border-radius:9px;padding:5px 10px;"));
+    heading->addWidget(capacity);
+    root->addLayout(heading);
+    root->addWidget(textLabel(QStringLiteral("按成员角色分配任务，团队须保留至少一名启用成员。"),
+                              QStringLiteral("muted")));
     auto* table = new QTableWidget(0, 4);
     table->setHorizontalHeaderLabels({
         QStringLiteral("成员"), QStringLiteral("角色"), QStringLiteral("负责方向"), QStringLiteral("状态")
@@ -826,6 +771,10 @@ void ExpertWorkspace::openTeamManager() {
     table->setAlternatingRowColors(true);
     table->setShowGrid(false);
     table->verticalHeader()->setVisible(false);
+    table->verticalHeader()->setMinimumSectionSize(46);
+    table->verticalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    table->setWordWrap(true);
+    table->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
@@ -835,15 +784,17 @@ void ExpertWorkspace::openTeamManager() {
     auto* add = new QPushButton(QStringLiteral("＋ 新增成员"));
     auto* edit = new QPushButton(QStringLiteral("编辑"));
     auto* remove = new QPushButton(QStringLiteral("移除"));
+    add->setProperty("role", QStringLiteral("primary"));
+    remove->setProperty("role", QStringLiteral("danger"));
     buttons->addWidget(add);
     buttons->addWidget(edit);
     buttons->addWidget(remove);
     buttons->addStretch();
-    root->addLayout(buttons);
     auto* close = new QDialogButtonBox(QDialogButtonBox::Close);
     close->button(QDialogButtonBox::Close)->setText(QStringLiteral("完成"));
     QObject::connect(close, &QDialogButtonBox::rejected, &dialog, &QDialog::accept);
-    root->addWidget(close);
+    buttons->addWidget(close);
+    root->addLayout(buttons);
 
     std::function<void()> refresh = [&]() {
         const int count = static_cast<int>(m_service.teamMembers().size());
@@ -860,7 +811,6 @@ void ExpertWorkspace::openTeamManager() {
             setMemberCell(table, row, 1, member.role);
             setMemberCell(table, row, 2, member.specialty);
             setMemberCell(table, row, 3, member.active ? QStringLiteral("启用") : QStringLiteral("停用"));
-            table->setRowHeight(row, 40);
         }
     };
     auto selectedId = [&]() {
@@ -920,24 +870,49 @@ void ExpertWorkspace::openTeamManager() {
     reload();
 }
 
-void ExpertWorkspace::appendUserMessage(const QString& content) {
-    m_transcript->append(QStringLiteral(
-        "<div style='margin:10px 0 8px 80px;padding:10px 12px;background:#2f6fed;color:white;"
-        "border-radius:10px'><b>当前项目成员</b><br>%1</div>")
-        .arg(content.toHtmlEscaped().replace('\n', QStringLiteral("<br>"))));
-}
-
-void ExpertWorkspace::appendExpertMessage(const QString& senderName, const QString& badge,
-                                         const QString&, const QString& content) {
-    QString safe = content.toHtmlEscaped();
-    safe.replace('\n', QStringLiteral("<br>"));
-    const QString accent = badgeColor(badge).name();
-    m_transcript->append(QStringLiteral(
-        "<div style='margin:8px 70px 8px 0;padding:11px 13px;background:#ffffff;"
-        "border-left:4px solid %1;border-radius:9px'>"
-        "<span style='background:%1;color:white;border-radius:8px;padding:3px 7px;font-weight:700'>%2</span> "
-        "<b>%3</b><br><br>%4</div>")
-        .arg(accent, badge.toHtmlEscaped(), senderName.toHtmlEscaped(), safe));
+void ExpertWorkspace::appendMessage(const ExpertChatMessage& message) {
+    // Use native paragraph formats so saved and live messages wrap identically at
+    // every font size. Inserted text is always plain, including imported values.
+    const bool user = message.senderType == QStringLiteral("user");
+    const bool verdict = message.badge == QStringLiteral("DEC");
+    QTextCursor cursor(m_transcript->document());
+    cursor.movePosition(QTextCursor::End);
+    QTextBlockFormat header;
+    header.setAlignment(user ? Qt::AlignRight : Qt::AlignLeft);
+    header.setBottomMargin(6);
+    if (!cursor.atStart()) {
+        header.setTopMargin(21);
+        cursor.insertBlock(header);
+    } else {
+        cursor.setBlockFormat(header);
+    }
+    QTextCharFormat author;
+    author.setFontWeight(QFont::DemiBold);
+    author.setForeground(badgeColor(message.badge));
+    cursor.insertText(message.senderName, author);
+    if (message.createdAt.isValid()) {
+        QTextCharFormat time;
+        time.setForeground(QColor("#5F738E"));
+        cursor.insertText(QStringLiteral("   ") + message.createdAt.toString(QStringLiteral("MM-dd  HH:mm")), time);
+    }
+    QTextBlockFormat paragraph;
+    paragraph.setLineHeight(148, QTextBlockFormat::ProportionalHeight);
+    paragraph.setBottomMargin(4);
+    if (user) {
+        paragraph.setAlignment(Qt::AlignRight);
+        paragraph.setLeftMargin(32);
+    }
+    QTextCharFormat body;
+    body.setForeground(QColor(user ? "#204AA9" : "#182E4D"));
+    const auto lines = message.content.split('\n', Qt::SkipEmptyParts);
+    for (const auto& line : lines) {
+        cursor.insertBlock(paragraph);
+        if (verdict && line.startsWith(QStringLiteral("【"))) {
+            cursor.insertText(line, author);
+        } else {
+            cursor.insertText(line, body);
+        }
+    }
 }
 
 void ExpertWorkspace::askExperts(const QString& question) {
@@ -964,7 +939,7 @@ void ExpertWorkspace::askExperts(const QString& question) {
         userMessage.content = trimmed;
         userMessage.createdAt = QDateTime::currentDateTime();
         m_service.addExpertMessage(userMessage);
-        appendUserMessage(trimmed);
+        appendMessage(userMessage);
 
         for (const ExpertOpinion& opinion : opinions) {
             ExpertChatMessage message;
@@ -976,7 +951,7 @@ void ExpertWorkspace::askExperts(const QString& question) {
             message.content = opinion.content;
             message.createdAt = QDateTime::currentDateTime();
             m_service.addExpertMessage(message);
-            appendExpertMessage(opinion.expertName, opinion.badge, opinion.role, opinion.content);
+            appendMessage(message);
         }
         m_transcript->verticalScrollBar()->setValue(m_transcript->verticalScrollBar()->maximum());
         m_questionEdit->clear();
@@ -1048,10 +1023,12 @@ void ExpertWorkspace::generateActionPlan() {
         if (m_activeSessionId.isEmpty()) {
             m_activeSessionId = m_service.addExpertSession(
                 project.id, project.title, QStringLiteral("行动规划"), 0);
+            m_sessionSearch->clear();
+            refreshSessions(m_activeSessionId);
         }
         userMessage.sessionId = m_activeSessionId;
         m_service.addExpertMessage(userMessage);
-        appendUserMessage(userMessage.content);
+        appendMessage(userMessage);
         const QString result = created.isEmpty()
             ? QStringLiteral("当前项目已经存在完整的基础行动清单，没有重复创建任务。")
             : QStringLiteral("已为项目“%1”生成并保存 %2 项行动任务：\n• %3\n\n请到“交付与追踪”为这些任务更新状态和证据。")
@@ -1064,7 +1041,8 @@ void ExpertWorkspace::generateActionPlan() {
         coordinator.content = result;
         coordinator.createdAt = QDateTime::currentDateTime();
         m_service.addExpertMessage(coordinator);
-        appendExpertMessage(coordinator.senderName, coordinator.badge, QStringLiteral("任务规划"), result);
+        appendMessage(coordinator);
+        m_transcript->verticalScrollBar()->setValue(m_transcript->verticalScrollBar()->maximum());
     } catch (const std::exception& error) {
         QMessageBox::critical(this, QStringLiteral("生成行动清单"), QString::fromUtf8(error.what()));
     }

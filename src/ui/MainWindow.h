@@ -24,6 +24,7 @@ class StatCard;
 class ExpertWorkspace;
 class TeamPage;
 class DataImportPage;
+class ClickSoundPlayer;
 
 class MainWindow final : public QMainWindow {
 public:
@@ -50,6 +51,8 @@ private:
     QPushButton* m_refreshButton = nullptr;
     QString m_activeProjectId;
     int m_uiFontSize = 13;
+    int m_glassOpacity = 86;
+    ClickSoundPlayer* m_soundPlayer = nullptr;
 
     QLineEdit* m_orderSearch = nullptr;
     QComboBox* m_orderStatusFilter = nullptr;
@@ -79,6 +82,11 @@ private:
     QTableWidget* m_quoteTable = nullptr;
     QLabel* m_quoteExplanation = nullptr;
     QTableWidget* m_milestoneTable = nullptr;
+    QLineEdit* m_deliverySearch = nullptr;
+    QTableWidget* m_deliveryProjectTable = nullptr;
+    QLabel* m_deliveryProjectHint = nullptr;
+    QPushButton* m_deliveryEditProjectButton = nullptr;
+    QPushButton* m_deliveryCompleteProjectButton = nullptr;
     QTableWidget* m_deliveryTable = nullptr;
     QTextBrowser* m_deliverySummary = nullptr;
     QVector<QuoteAnalysis> m_quoteRows;
@@ -104,6 +112,7 @@ private:
     void buildInterface();
     void applyTheme();
     void setUiFontSize(int pixelSize);
+    void setGlassOpacity(int opacityPercent);
     void buildMenus();
     QWidget* buildDashboardPage();
     QWidget* buildOrdersPage();
@@ -111,6 +120,8 @@ private:
     QWidget* buildQuotesPage();
     QWidget* buildDeliveryPage();
     QWidget* buildEvaluationPage();
+    QWidget* buildUiSettingsPage();
+    QWidget* buildMenuPage();
 
     void navigate(int pageIndex);
     void refreshAll();
@@ -125,7 +136,9 @@ private:
     void decideCandidateQuote(bool requireQuote);
     void refreshQuotes();
     void refreshMilestones();
+    void refreshDeliveryProjects();
     void refreshDelivery();
+    void selectDeliveryProject(const QString& id);
     void refreshEvaluation();
 
     QString selectedSupplierOrderId() const;

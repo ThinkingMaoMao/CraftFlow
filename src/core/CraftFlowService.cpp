@@ -213,6 +213,16 @@ const RfqOrder& CraftFlowService::requireOrder(const QString& id) const {
     return *it;
 }
 
+void CraftFlowService::ensureEstablishedOrder(const QString& orderId,
+                                              const QString& action) const {
+    const RfqOrder& order = requireOrder(orderId);
+    if (order.status == QStringLiteral("待确认询盘")) {
+        throw ValidationException(
+            QStringLiteral("询盘“%1”尚未确认立项，不能%2。请先在“项目立项”完成 AI 分析与确认立项。")
+                .arg(order.title, action));
+    }
+}
+
 const Supplier& CraftFlowService::requireSupplier(const QString& id) const {
     const auto it = std::find_if(m_suppliers.cbegin(), m_suppliers.cend(),
                                  [&id](const Supplier& item) { return item.id == id; });
@@ -280,7 +290,75 @@ void CraftFlowService::removeOrder(const QString& id) {
                                               return removedSessions.contains(item.sessionId);
                                           }),
                            m_expertMessages.end());
+    m_procurementDecisions.erase(
+        std::remove_if(m_procurementDecisions.begin(), m_procurementDecisions.end(),
+                       [&id](const ProcurementDecision& item) { return item.orderId == id; }),
+        m_procurementDecisions.end());
+    m_teamActivities.erase(
+        std::remove_if(m_teamActivities.begin(), m_teamActivities.end(),
+                       [&id](const TeamActivity& item) { return item.projectId == id; }),
+        m_teamActivities.end());
     saveAll();
+}
+
+int CraftFlowService::clearMonthlySimulationData() {
+    QSet<QString> removedOrders;
+    for (const RfqOrder& order : m_orders) {
+        if (order.source == QStringLiteral("月度模拟数据")) {
+            removedOrders.insert(order.id);
+        }
+    }
+    if (removedOrders.isEmpty()) {
+        return 0;
+    }
+
+    QSet<QString> removedSessions;
+    for (const ExpertSession& session : m_expertSessions) {
+        if (removedOrders.contains(session.projectId)) {
+            removedSessions.insert(session.id);
+        }
+    }
+    m_orders.erase(std::remove_if(m_orders.begin(), m_orders.end(),
+                                  [&removedOrders](const RfqOrder& item) {
+                                      return removedOrders.contains(item.id);
+                                  }),
+                   m_orders.end());
+    m_quotes.erase(std::remove_if(m_quotes.begin(), m_quotes.end(),
+                                  [&removedOrders](const Quotation& item) {
+                                      return removedOrders.contains(item.orderId);
+                                  }),
+                   m_quotes.end());
+    m_milestones.erase(std::remove_if(m_milestones.begin(), m_milestones.end(),
+                                      [&removedOrders](const Milestone& item) {
+                                          return removedOrders.contains(item.orderId);
+                                      }),
+                       m_milestones.end());
+    m_procurementDecisions.erase(
+        std::remove_if(m_procurementDecisions.begin(), m_procurementDecisions.end(),
+                       [&removedOrders](const ProcurementDecision& item) {
+                           return removedOrders.contains(item.orderId);
+                       }),
+        m_procurementDecisions.end());
+    m_teamActivities.erase(
+        std::remove_if(m_teamActivities.begin(), m_teamActivities.end(),
+                       [&removedOrders](const TeamActivity& item) {
+                           return removedOrders.contains(item.projectId);
+                       }),
+        m_teamActivities.end());
+    m_expertSessions.erase(
+        std::remove_if(m_expertSessions.begin(), m_expertSessions.end(),
+                       [&removedOrders](const ExpertSession& item) {
+                           return removedOrders.contains(item.projectId);
+                       }),
+        m_expertSessions.end());
+    m_expertMessages.erase(
+        std::remove_if(m_expertMessages.begin(), m_expertMessages.end(),
+                       [&removedSessions](const ExpertChatMessage& item) {
+                           return removedSessions.contains(item.sessionId);
+                       }),
+        m_expertMessages.end());
+    saveAll();
+    return static_cast<int>(removedOrders.size());
 }
 
 QString CraftFlowService::addSupplier(Supplier supplier) {
@@ -328,7 +406,7 @@ QString CraftFlowService::addQuote(Quotation quote) {
         quote.id = newId(QStringLiteral("QUO"));
     }
     quote.validate();
-    requireOrder(quote.orderId);
+    ensureEstablishedOrder(quote.orderId, QStringLiteral("录入供应商报价"));
     requireSupplier(quote.supplierId);
     if (std::any_of(m_quotes.cbegin(), m_quotes.cend(),
                     [&quote](const Quotation& item) { return item.id == quote.id; })) {
@@ -341,7 +419,7 @@ QString CraftFlowService::addQuote(Quotation quote) {
 
 void CraftFlowService::updateQuote(Quotation quote) {
     quote.validate();
-    requireOrder(quote.orderId);
+    ensureEstablishedOrder(quote.orderId, QStringLiteral("修改供应商报价"));
     requireSupplier(quote.supplierId);
     const auto it = std::find_if(m_quotes.begin(), m_quotes.end(),
                                  [&quote](const Quotation& item) { return item.id == quote.id; });
@@ -377,6 +455,7 @@ void CraftFlowService::markQuoteWon(const QString& quoteId, const QString& decis
     if (selected == m_quotes.end()) {
         throw ValidationException(QStringLiteral("要确认的报价不存在：%1").arg(quoteId));
     }
+    ensureEstablishedOrder(selected->orderId, QStringLiteral("确认采用供应商报价"));
     selected->status = QStringLiteral("已中选");
     selected->decisionOwner = decisionOwner;
     for (Quotation& quote : m_quotes) {
@@ -408,6 +487,7 @@ void CraftFlowService::rejectQuote(const QString& quoteId, const QString& decisi
     if (quote == m_quotes.end()) {
         throw ValidationException(QStringLiteral("要处理的报价不存在：%1").arg(quoteId));
     }
+    ensureEstablishedOrder(quote->orderId, QStringLiteral("登记报价决策"));
     quote->status = QStringLiteral("未采用");
     quote->decisionOwner = decisionOwner;
     m_repository.saveQuotes(m_quotes);
@@ -418,7 +498,7 @@ QString CraftFlowService::addMilestone(Milestone milestone) {
         milestone.id = newId(QStringLiteral("MIL"));
     }
     milestone.validate();
-    requireOrder(milestone.orderId);
+    ensureEstablishedOrder(milestone.orderId, QStringLiteral("创建交付任务"));
     if (std::any_of(m_milestones.cbegin(), m_milestones.cend(),
                     [&milestone](const Milestone& item) { return item.id == milestone.id; })) {
         throw ValidationException(QStringLiteral("里程碑编号已经存在：%1").arg(milestone.id));
@@ -430,6 +510,7 @@ QString CraftFlowService::addMilestone(Milestone milestone) {
 
 void CraftFlowService::updateMilestone(Milestone milestone) {
     milestone.validate();
+    ensureEstablishedOrder(milestone.orderId, QStringLiteral("修改交付任务"));
     const auto it = std::find_if(m_milestones.begin(), m_milestones.end(),
                                  [&milestone](const Milestone& item) { return item.id == milestone.id; });
     if (it == m_milestones.end()) {
@@ -630,7 +711,7 @@ std::vector<ExpertChatMessage> CraftFlowService::messagesForSession(const QStrin
 
 void CraftFlowService::decideSupplierQuote(const QString& orderId, const QString& supplierId,
                                            const QString& processOwner, const QString& quoteDecision) {
-    requireOrder(orderId);
+    ensureEstablishedOrder(orderId, QStringLiteral("登记供应商询价决策"));
     requireSupplier(supplierId);
     const bool ownerIsMember = std::any_of(
         m_teamMembers.cbegin(), m_teamMembers.cend(),

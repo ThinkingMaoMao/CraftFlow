@@ -1,9 +1,14 @@
 #include "ui/LoginDialog.h"
+#include "ui/ClickSoundPlayer.h"
+#include "ui/LightPalette.h"
 
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPixmap>
+#include <QScrollArea>
+#include <QSettings>
 #include <QPushButton>
 #include <QStackedWidget>
 #include <QStyle>
@@ -12,73 +17,115 @@
 namespace craftflow::ui {
 
 LoginDialog::LoginDialog(AccountService& accounts, QWidget* parent)
-    : QDialog(parent), m_accounts(accounts) {
-    setWindowTitle(QStringLiteral("CraftFlow 团队账号"));
-    setFixedSize(520, 560);
-    setStyleSheet(QStringLiteral(R"QSS(
-        QDialog { background:#eef3fa; }
-        QFrame#loginCard {
-            background:#ffffff; border:1px solid #d9e3ef; border-radius:18px;
-        }
-        QLabel#brand { color:#12233f; font-size:27px; font-weight:800; letter-spacing:1px; }
-        QLabel#subtitle { color:#72839b; font-size:12px; }
-        QLabel#formTitle { color:#17345b; font-size:19px; font-weight:800; }
-        QLabel#fieldLabel { color:#3d526d; font-weight:700; }
-        QLineEdit {
-            background:#f8fafd; border:1px solid #d4deea; border-radius:9px;
-            padding:10px 11px; color:#1e334f; font-size:14px;
-        }
-        QLineEdit:focus { border:1px solid #2f6fed; background:#ffffff; }
-        QLineEdit[invalid="true"] {
-            border:2px solid #d84a4a; background:#fff3f3; color:#a82f2f;
-        }
-        QPushButton {
-            background:#ffffff; border:1px solid #d4deea; border-radius:9px;
-            padding:10px 14px; color:#304965; font-weight:700;
-        }
-        QPushButton:hover { background:#f1f6fd; }
-        QPushButton[role="primary"] {
-            background:#2f6fed; color:white; border-color:#2f6fed;
-        }
-        QPushButton[role="accent"] {
-            background:#ff7a45; color:white; border-color:#ff7a45;
-        }
-    )QSS"));
+    : LoginDialog(accounts, QString(), parent) {}
 
-    auto* root = new QVBoxLayout(this);
-    root->setContentsMargins(36, 28, 36, 30);
+LoginDialog::LoginDialog(AccountService& accounts, const QString& dataDirectory, QWidget* parent)
+    : QDialog(parent), m_accounts(accounts) {
+    if (!dataDirectory.isEmpty()) {
+        m_soundPlayer = new ClickSoundPlayer(dataDirectory, this);
+        m_soundPlayer->setEnabled(
+            QSettings().value(QStringLiteral("ui/clickSound"), true).toBool());
+    }
+    setWindowTitle(QStringLiteral("CraftFlow 团队账号"));
+    installLightPalette();
+    resize(820, 532);
+    setMinimumSize(720, 440);
+    const int opacity = qBound(65, QSettings().value(QStringLiteral("ui/glassOpacity"), 82).toInt(), 98);
+    setStyleSheet(QStringLiteral(R"QSS(
+        * { font-family:"Microsoft YaHei UI", "Segoe UI"; font-size:14px; color:#182e4d; }
+        QDialog { background:#e5efff; border-image:url(:/ui/backdrop.svg) 0 0 0 0 stretch stretch; }
+        QFrame#loginCard {
+            background:rgba(255,255,255,%1); border:1px solid white; border-radius:24px;
+        }
+        QScrollArea, QStackedWidget, QLabel { background:transparent; border:none; }
+        QLabel#brand { font-size:26px; font-weight:800; }
+        QLabel#subtitle { color:#506785; font-size:14px; }
+        QLabel#headline { font-weight:700; font-size:20px; }
+        QLabel#formTitle { font-size:24px; font-weight:700; }
+        QLabel#fieldLabel { color:#415b7b; font-size:13px; font-weight:600; }
+        QLineEdit {
+            background:rgba(255,255,255,210); border:1px solid #cbd9ed; border-radius:10px;
+            padding:10px 12px; color:#172f51; selection-background-color:#2e60e8;
+        }
+        QLineEdit:focus { border-color:#2e60e8; background:white; }
+        QLineEdit[invalid="true"] { border-color:#d23f52; background:#fff3f3; color:#ad2941; }
+        QPushButton {
+            background:rgba(255,255,255,218); border:1px solid #cedbf0; border-radius:11px;
+            padding:11px 16px; color:#294e86; font-size:15px; font-weight:600;
+        }
+        QPushButton:hover, QPushButton:focus { background:#edf4ff; border-color:#8eaffc; }
+        QPushButton[role="primary"] {
+            background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #4379fa,stop:1 #294fda);
+            color:white; border-color:#3262ea;
+        }
+        QPushButton[role="primary"]:hover { background:#2455d8; }
+        QPushButton[role="primary"]:pressed { background:#1645bf; }
+    )QSS").arg(opacity * 255 / 100));
+
+    auto* root = new QHBoxLayout(this);
+    root->setContentsMargins(26, 24, 24, 24);
+    root->setSpacing(22);
+    auto* identity = new QVBoxLayout;
+    identity->setSpacing(7);
+    identity->setContentsMargins(10, 14, 8, 24);
+    auto* wordmark = new QHBoxLayout;
+    wordmark->setSpacing(10);
+    auto* icon = new QLabel;
+    icon->setPixmap(QIcon(QStringLiteral(":/ui/mark.svg")).pixmap(QSize(40,40)));
+    auto* brand = new QLabel(QStringLiteral("CraftFlow"));
+    brand->setObjectName(QStringLiteral("brand"));
+    wordmark->addWidget(icon);
+    wordmark->addWidget(brand);
+    wordmark->addStretch();
+    identity->addLayout(wordmark);
+    auto* art = new QLabel;
+    art->setPixmap(QPixmap(QStringLiteral(":/ui/dispatch.svg")));
+    art->setScaledContents(true);
+    art->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+    art->setMaximumSize(360, 300);
+    identity->addStretch(1);
+    identity->addWidget(art, 15);
+    auto* headline = new QLabel(QStringLiteral("跨境定制订单协同"));
+    headline->setObjectName(QStringLiteral("headline"));
+    headline->setAlignment(Qt::AlignCenter);
+    identity->addWidget(headline);
+    auto* subtitle = new QLabel(QStringLiteral("从客户询盘到交付，和团队一起跟进"));
+    subtitle->setObjectName(QStringLiteral("subtitle"));
+    subtitle->setAlignment(Qt::AlignCenter);
+    identity->addWidget(subtitle);
+    identity->addStretch(1);
+    root->addLayout(identity, 9);
+
     auto* card = new QFrame;
     card->setObjectName(QStringLiteral("loginCard"));
     auto* layout = new QVBoxLayout(card);
-    layout->setContentsMargins(32, 26, 32, 28);
-    layout->setSpacing(12);
-
-    auto* brand = new QLabel(QStringLiteral("CRAFTFLOW"));
-    brand->setObjectName(QStringLiteral("brand"));
-    brand->setAlignment(Qt::AlignCenter);
-    auto* subtitle = new QLabel(QStringLiteral("团队账号入口"));
-    subtitle->setObjectName(QStringLiteral("subtitle"));
-    subtitle->setAlignment(Qt::AlignCenter);
-    layout->addWidget(brand);
-    layout->addWidget(subtitle);
-    layout->addSpacing(12);
+    layout->setContentsMargins(30, 22, 30, 22);
+    auto* scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->viewport()->setAutoFillBackground(false);
 
     m_stack = new QStackedWidget;
 
     auto* choicePage = new QWidget;
     auto* choiceLayout = new QVBoxLayout(choicePage);
-    choiceLayout->setContentsMargins(2, 18, 2, 18);
+    choiceLayout->setContentsMargins(4, 4, 4, 4);
     choiceLayout->setSpacing(14);
-    auto* choiceHint = new QLabel(QStringLiteral("请选择本次要进行的操作"));
+    auto* choiceHint = new QLabel(QStringLiteral("欢迎使用 CraftFlow"));
     choiceHint->setObjectName(QStringLiteral("formTitle"));
-    choiceHint->setAlignment(Qt::AlignCenter);
+    auto* choiceSub = new QLabel(QStringLiteral("登录团队账号，或注册一个新账号。"));
+    choiceSub->setObjectName(QStringLiteral("subtitle"));
+    choiceSub->setWordWrap(true);
+    choiceLayout->addStretch();
+    choiceLayout->addWidget(choiceHint);
+    choiceLayout->addWidget(choiceSub);
+    choiceLayout->addSpacing(20);
     auto* chooseLogin = new QPushButton(QStringLiteral("登录账号"));
     chooseLogin->setProperty("role", QStringLiteral("primary"));
     chooseLogin->setMinimumHeight(46);
     auto* chooseRegister = new QPushButton(QStringLiteral("注册账号"));
     chooseRegister->setProperty("role", QStringLiteral("accent"));
     chooseRegister->setMinimumHeight(46);
-    choiceLayout->addWidget(choiceHint);
     choiceLayout->addWidget(chooseLogin);
     choiceLayout->addWidget(chooseRegister);
     choiceLayout->addStretch();
@@ -90,7 +137,7 @@ LoginDialog::LoginDialog(AccountService& accounts, QWidget* parent)
     formLayout->setSpacing(10);
     m_formTitle = new QLabel;
     m_formTitle->setObjectName(QStringLiteral("formTitle"));
-    m_formTitle->setAlignment(Qt::AlignCenter);
+    formLayout->addStretch();
     auto* userLabel = new QLabel(QStringLiteral("用户名（最多 8 个字符）"));
     userLabel->setObjectName(QStringLiteral("fieldLabel"));
     m_username = new QLineEdit;
@@ -100,6 +147,7 @@ LoginDialog::LoginDialog(AccountService& accounts, QWidget* parent)
     passLabel->setObjectName(QStringLiteral("fieldLabel"));
     m_password = new QLineEdit;
     m_password->setMaxLength(64);
+    m_password->setPlaceholderText(QStringLiteral("输入密码"));
     m_password->setEchoMode(QLineEdit::Password);
     m_confirmPassword = new QLineEdit;
     m_confirmPassword->setMaxLength(64);
@@ -107,6 +155,9 @@ LoginDialog::LoginDialog(AccountService& accounts, QWidget* parent)
     m_confirmPassword->setPlaceholderText(QStringLiteral("再次输入密码"));
     m_status = new QLabel;
     m_status->setWordWrap(true);
+    m_status->setMinimumHeight(24);
+    m_status->setTextFormat(Qt::PlainText);
+    m_confirmPassword->setAccessibleName(QStringLiteral("确认密码"));
     m_submitButton = new QPushButton;
     m_submitButton->setProperty("role", QStringLiteral("primary"));
     auto* backButton = new QPushButton(QStringLiteral("返回"));
@@ -121,21 +172,34 @@ LoginDialog::LoginDialog(AccountService& accounts, QWidget* parent)
     formLayout->addWidget(m_confirmPassword);
     formLayout->addWidget(m_status);
     formLayout->addLayout(buttonRow);
+    formLayout->addStretch();
     m_stack->addWidget(formPage);
-    layout->addWidget(m_stack, 1);
-    root->addWidget(card);
+    scroll->setWidget(m_stack);
+    m_stack->setAutoFillBackground(false);
+    layout->addWidget(scroll);
+    root->addWidget(card, 11);
+    for (auto* button : {chooseLogin, chooseRegister, backButton, m_submitButton}) {
+        button->setCursor(Qt::PointingHandCursor);
+        button->setAutoDefault(false);
+    }
+    chooseLogin->setDefault(true);
 
     connect(chooseLogin, &QPushButton::clicked, this, [this]() { showLoginForm(); });
     connect(chooseRegister, &QPushButton::clicked, this, [this]() { showRegisterForm(); });
     connect(backButton, &QPushButton::clicked, this, [this]() {
-        m_status->clear();
-        m_confirmPassword->clear();
         m_stack->setCurrentIndex(0);
+        m_password->clear();
+        m_confirmPassword->clear();
+        m_status->clear();
     });
     connect(m_submitButton, &QPushButton::clicked, this,
             [this]() { submitCurrentForm(); });
-    connect(m_password, &QLineEdit::returnPressed, this,
-            [this]() { submitCurrentForm(); });
+    connect(m_username, &QLineEdit::returnPressed, this, [this]() { m_password->setFocus(); });
+    connect(m_password, &QLineEdit::returnPressed, this, [this]() {
+        if (m_registerMode) m_confirmPassword->setFocus();
+        else submitCurrentForm();
+    });
+    connect(m_confirmPassword, &QLineEdit::returnPressed, this, [this]() { submitCurrentForm(); });
     connect(m_username, &QLineEdit::textChanged, this,
             [this](const QString&) { validateInputsLive(); });
     connect(m_password, &QLineEdit::textChanged, this,
@@ -211,7 +275,7 @@ void LoginDialog::validateInputsLive() {
     }
     if (!problems.isEmpty()) {
         m_status->setStyleSheet(QStringLiteral("color:#c94141;font-weight:700;"));
-        m_status->setText(problems.join(QStringLiteral("；")) + QStringLiteral("。"));
+        m_status->setText(problems.first() + QStringLiteral("。"));
     } else if (m_stack->currentIndex() == 1) {
         m_status->clear();
     }

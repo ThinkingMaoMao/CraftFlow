@@ -23,6 +23,7 @@ public:
                              std::function<void()> returnToInboxCallback = {},
                              QWidget* parent = nullptr);
     void setActiveProject(const QString& projectId);
+    QString activeProjectId() const { return m_activeProjectId; }
     void analyzeInquiry(const QString& projectId);
     void reload();
 
@@ -37,7 +38,9 @@ private:
     bool m_loadingSession = false;
 
     QTreeWidget* m_sessionTree = nullptr;
-    QLabel* m_teamButtonText = nullptr;
+    QPushButton* m_teamButton = nullptr;
+    QLineEdit* m_sessionSearch = nullptr;
+    QLabel* m_searchHint = nullptr;
     QLabel* m_sessionTitle = nullptr;
     QLabel* m_sessionMeta = nullptr;
     QComboBox* m_scopeCombo = nullptr;
@@ -48,6 +51,7 @@ private:
 
     void buildInterface();
     void refreshSessions(const QString& preferredId = {});
+    void filterSessions();
     void selectSession(const QString& sessionId);
     void renderActiveSession();
     void updateExpertSelection();
@@ -59,11 +63,8 @@ private:
     void openTeamManager();
     void askExperts(const QString& question);
     void generateActionPlan();
-    void appendUserMessage(const QString& content);
-    void appendExpertMessage(const QString& senderName, const QString& badge,
-                             const QString& role, const QString& content);
+    void appendMessage(const ExpertChatMessage& message);
     QString activeSessionId() const;
-    QString selectedProjectName() const;
 };
 
 } // namespace craftflow::ui

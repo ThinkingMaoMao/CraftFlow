@@ -42,9 +42,11 @@ public:
     void setData(const QStringList& labels, const QVector<double>& values);
 
 protected:
+    bool event(QEvent* event) override;
     void paintEvent(QPaintEvent* event) override;
 
 private:
+    QRect rowRect(int row) const;
     QStringList m_labels;
     QVector<double> m_values;
 };

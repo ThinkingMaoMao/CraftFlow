@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$QtPrefix = "C:\Qt\6.8.3\msvc2022_64",
     [string]$Configuration = "Release"
 )

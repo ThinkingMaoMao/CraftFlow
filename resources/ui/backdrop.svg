@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000">
+  <defs>
+    <linearGradient id="base" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e7f2ff"/>
+      <stop offset="0.52" stop-color="#edf4ff"/>
+      <stop offset="1" stop-color="#dfecff"/>
+    </linearGradient>
+    <radialGradient id="glowBlue" cx="0.18" cy="0.16" r="0.55">
+      <stop offset="0" stop-color="#95b8ff" stop-opacity="0.64"/>
+      <stop offset="0.55" stop-color="#c6dcff" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowTeal" cx="0.88" cy="0.25" r="0.46">
+      <stop offset="0" stop-color="#7bdfdc" stop-opacity="0.54"/>
+      <stop offset="0.6" stop-color="#bceee6" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowWarm" cx="0.72" cy="0.92" r="0.5">
+      <stop offset="0" stop-color="#b7abfb" stop-opacity="0.45"/>
+      <stop offset="0.55" stop-color="#dcd0ff" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#76a6ff" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <pattern id="micro-grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.2" fill="#6b9df0" fill-opacity="0.26"/>
+    </pattern>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#base)"/>
+  <rect width="1600" height="1000" fill="url(#glowBlue)"/>
+  <rect width="1600" height="1000" fill="url(#glowTeal)"/>
+  <rect width="1600" height="1000" fill="url(#glowWarm)"/>
+  <circle cx="1385" cy="168" r="210" fill="none" stroke="url(#ring)" stroke-width="42"/>
+  <circle cx="1385" cy="168" r="132" fill="none" stroke="#ffffff" stroke-opacity="0.5" stroke-width="2"/>
+  <circle cx="245" cy="815" r="250" fill="none" stroke="#ffffff" stroke-opacity="0.42" stroke-width="3"/>
+  <path d="M1010 0 C1120 180 1300 225 1600 220" fill="none" stroke="#ffffff" stroke-opacity="0.46" stroke-width="3"/>
+  <path d="M0 730 C210 655 325 745 510 1000" fill="none" stroke="#9abaff" stroke-opacity="0.16" stroke-width="2"/>
+  <rect x="875" y="500" width="725" height="500" fill="url(#micro-grid)" opacity="0.72"/>
+  <g fill="none" stroke="#729ee5" stroke-opacity="0.22" stroke-width="1.5">
+    <path d="M1080 710L1195 654L1305 700L1415 635L1530 688"/>
+    <path d="M1100 824L1210 766L1325 811L1430 747L1540 800"/>
+    <path d="M1195 654L1210 766M1305 700L1325 811M1415 635L1430 747M1530 688L1540 800"/>
+    <path d="M1130 930L1240 873L1350 915L1460 852L1565 900"/>
+    <path d="M1210 766L1240 873M1325 811L1350 915M1430 747L1460 852M1540 800L1565 900"/>
+  </g>
+  <g fill="#faffff" stroke="#82a9ed" stroke-width="2" stroke-opacity="0.5">
+    <circle cx="1080" cy="710" r="5"/><circle cx="1195" cy="654" r="5"/>
+    <circle cx="1305" cy="700" r="5"/><circle cx="1415" cy="635" r="5"/>
+    <circle cx="1530" cy="688" r="5"/><circle cx="1100" cy="824" r="5"/>
+    <circle cx="1210" cy="766" r="5"/><circle cx="1325" cy="811" r="5"/>
+    <circle cx="1430" cy="747" r="5"/><circle cx="1540" cy="800" r="5"/>
+  </g>
+  <g fill="#ffffff" fill-opacity="0.35">
+    <circle cx="1190" cy="390" r="3"/>
+    <circle cx="1235" cy="424" r="2"/>
+    <circle cx="1310" cy="352" r="2.5"/>
+    <circle cx="160" cy="280" r="2.5"/>
+    <circle cx="205" cy="315" r="2"/>
+  </g>
+  <g fill="none" stroke-width="1.6" stroke="#fff" opacity="0.38">
+    <path d="M-20 640 C480 1100 890 85 1670 470"/>
+    <path d="M-20 655 C480 1103 890 121 1670 493"/>
+    <path d="M-20 670 C480 1106 890 157 1670 516"/>
+    <path d="M-20 685 C480 1109 890 193 1670 539"/>
+    <path d="M-20 700 C480 1112 890 229 1670 562"/>
+    <path d="M-20 715 C480 1115 890 265 1670 585"/>
+    <path d="M-20 730 C480 1118 890 301 1670 608"/>
+    <path d="M-20 745 C480 1121 890 337 1670 631"/>
+    <path d="M-20 760 C480 1124 890 373 1670 654"/>
+    <path d="M-20 775 C480 1127 890 409 1670 677"/>
+    <path d="M-20 790 C480 1130 890 445 1670 700"/>
+    <path d="M-20 805 C480 1133 890 481 1670 723"/>
+    <path d="M-20 820 C480 1136 890 517 1670 746"/>
+    <path d="M-20 835 C480 1139 890 553 1670 769"/>
+  </g>
+</svg>
+

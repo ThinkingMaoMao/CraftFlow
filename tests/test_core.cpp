@@ -3,6 +3,7 @@
 #include "core/DataImportService.h"
 #include "core/ApiInquiryService.h"
 #include "core/ExpertTeam.h"
+#include "core/SimulationService.h"
 #include "infra/FileRepository.h"
 #include "infra/AccountService.h"
 
@@ -132,13 +133,29 @@ int main() {
         quote.leadDays = 18;
         quote.minQuantity = 300;
         quote.validUntil = QDate::currentDate().addDays(10);
-        const QString quoteId = service.addQuote(quote);
         Milestone milestone;
         milestone.orderId = orderId;
         milestone.title = QStringLiteral("打样确认");
         milestone.dueDate = QDate::currentDate().addDays(8);
         milestone.owner = QStringLiteral("王若枫");
         milestone.partner = QStringLiteral("Test Supplier");
+        expectThrows<ValidationException>(
+            [&service, &quote]() { service.addQuote(quote); },
+            "Pending inquiry must reject quotations");
+        expectThrows<ValidationException>(
+            [&service, &milestone]() { service.addMilestone(milestone); },
+            "Pending inquiry must reject delivery milestones");
+        expectThrows<ValidationException>(
+            [&service, &orderId]() {
+                service.decideSupplierQuote(orderId, QStringLiteral("missing"),
+                                            QStringLiteral("王若枫"), QStringLiteral("需要报价"));
+            },
+            "Pending inquiry must reject procurement decisions");
+        RfqOrder established = sampleOrder();
+        established.id = orderId;
+        established.status = QStringLiteral("项目立项");
+        service.updateOrder(established);
+        const QString quoteId = service.addQuote(quote);
         service.addMilestone(milestone);
         TeamMember collaborator;
         collaborator.name = QStringLiteral("陈凌霄");
@@ -230,6 +247,55 @@ int main() {
         expect(reloaded.orders().back().source.contains(QStringLiteral("API连接")) &&
                    reloaded.orders().back().status == QStringLiteral("待确认询盘"),
                "API inquiry must enter pending inquiry with source label");
+
+        const int beforeMonthlyOrders = static_cast<int>(reloaded.orders().size());
+        const int beforeMonthlyQuotes = static_cast<int>(reloaded.quotes().size());
+        const int beforeMonthlyMilestones = static_cast<int>(reloaded.milestones().size());
+        const int beforeMonthlyActivities = static_cast<int>(reloaded.teamActivities().size());
+        const SimulationReport firstSimulation = SimulationService::runOneMonth(reloaded);
+        expect(firstSimulation.replacedProjects == 0 &&
+                   firstSimulation.newInquiries == 4 && firstSimulation.analyzedInquiries == 3 &&
+                   firstSimulation.confirmedProjects == 2,
+               "Monthly simulation did not produce the expected inquiry and project mix");
+        expect(firstSimulation.quotations > 0 && firstSimulation.tasks > 0 &&
+                   firstSimulation.activities > 0,
+               "Monthly simulation did not generate procurement, delivery and team records");
+        expect(static_cast<int>(reloaded.orders().size()) == beforeMonthlyOrders + 4 &&
+                   static_cast<int>(reloaded.quotes().size()) ==
+                       beforeMonthlyQuotes + firstSimulation.quotations &&
+                   static_cast<int>(reloaded.milestones().size()) ==
+                       beforeMonthlyMilestones + firstSimulation.tasks &&
+                   static_cast<int>(reloaded.teamActivities().size()) ==
+                       beforeMonthlyActivities + firstSimulation.activities,
+               "Monthly simulation totals do not match service state");
+
+        const SimulationReport secondSimulation = SimulationService::runOneMonth(reloaded);
+        expect(secondSimulation.replacedProjects == 4,
+               "A new monthly simulation must replace the previous four simulated projects");
+        expect(static_cast<int>(reloaded.orders().size()) == beforeMonthlyOrders + 4 &&
+                   static_cast<int>(reloaded.quotes().size()) ==
+                       beforeMonthlyQuotes + secondSimulation.quotations &&
+                   static_cast<int>(reloaded.milestones().size()) ==
+                       beforeMonthlyMilestones + secondSimulation.tasks &&
+                   static_cast<int>(reloaded.teamActivities().size()) ==
+                       beforeMonthlyActivities + secondSimulation.activities,
+               "Repeated monthly simulation accumulated stale projects or related records");
+        const int simulatedProjectCount = static_cast<int>(std::count_if(
+            reloaded.orders().cbegin(), reloaded.orders().cend(), [](const RfqOrder& order) {
+                return order.source == QStringLiteral("月度模拟数据");
+            }));
+        expect(simulatedProjectCount == 4,
+               "Only the latest monthly simulation batch may remain");
+        FileRepository simulatedRepository(directory.filePath(QStringLiteral("runtime")));
+        CraftFlowService simulatedReload(std::move(simulatedRepository));
+        simulatedReload.load();
+        expect(simulatedReload.orders().size() == reloaded.orders().size() &&
+                   simulatedReload.quotes().size() == reloaded.quotes().size() &&
+                   simulatedReload.milestones().size() == reloaded.milestones().size() &&
+                   simulatedReload.teamActivities().size() == reloaded.teamActivities().size() &&
+                   simulatedReload.procurementDecisions().size() ==
+                       reloaded.procurementDecisions().size(),
+               "Monthly simulation changes were not persisted");
 
         std::cout << "All CraftFlow core tests passed.\n";
         return 0;

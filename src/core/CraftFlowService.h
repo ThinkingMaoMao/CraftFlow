@@ -37,6 +37,7 @@ public:
     QString addOrder(RfqOrder order);
     void updateOrder(RfqOrder order);
     void removeOrder(const QString& id);
+    int clearMonthlySimulationData();
     QString addSupplier(Supplier supplier);
     void updateSupplier(Supplier supplier);
     void removeSupplier(const QString& id);
@@ -72,6 +73,7 @@ public:
     int highRiskQuoteCount() const;
 
 private:
+    void ensureEstablishedOrder(const QString& orderId, const QString& action) const;
     FileRepository m_repository;
     std::vector<RfqOrder> m_orders;
     std::vector<Supplier> m_suppliers;

@@ -13,6 +13,7 @@ struct SimulationReport {
     int quotations = 0;
     int tasks = 0;
     int activities = 0;
+    int replacedProjects = 0;
     QDate simulatedDate;
 };
 

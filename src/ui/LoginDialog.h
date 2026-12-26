@@ -11,13 +11,17 @@ class QStackedWidget;
 
 namespace craftflow::ui {
 
+class ClickSoundPlayer;
+
 class LoginDialog final : public QDialog {
 public:
     explicit LoginDialog(AccountService& accounts, QWidget* parent = nullptr);
+    LoginDialog(AccountService& accounts, const QString& dataDirectory, QWidget* parent = nullptr);
     QString authenticatedUser() const;
 
 private:
     AccountService& m_accounts;
+    ClickSoundPlayer* m_soundPlayer = nullptr;
     QString m_authenticatedUser;
     QLineEdit* m_username = nullptr;
     QLineEdit* m_password = nullptr;

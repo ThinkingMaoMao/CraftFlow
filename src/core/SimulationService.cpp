@@ -72,7 +72,6 @@ SimulationReport SimulationService::runOneMonth(CraftFlowService& service) {
     if (activeMembers.empty()) {
         throw ValidationException(QStringLiteral("月度模拟至少需要一名启用的内部团队成员。"));
     }
-
     const QStringList countries = {QStringLiteral("英国"), QStringLiteral("美国"),
                                    QStringLiteral("加拿大"), QStringLiteral("德国"),
                                    QStringLiteral("法国"), QStringLiteral("澳大利亚")};
@@ -108,6 +107,7 @@ SimulationReport SimulationService::runOneMonth(CraftFlowService& service) {
     report.newInquiries = 4;
     report.analyzedInquiries = 3;
     report.confirmedProjects = 0;
+    report.replacedProjects = service.clearMonthlySimulationData();
 
     for (int scenario = 0; scenario < 4; ++scenario) {
         const ProductTemplate& product = products.at(random.bounded(products.size()));

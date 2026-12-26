@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="600" viewBox="0 0 360 300">
+  <defs>
+    <linearGradient id="box" x1="0" y1="0" x2="0.8" y2="1">
+      <stop stop-color="#72c4ff"/><stop offset=".58" stop-color="#4283fd"/><stop offset="1" stop-color="#3159ec"/>
+    </linearGradient>
+    <linearGradient id="side" x1="0" y1=".1" x2="1" y2="1">
+      <stop stop-color="#233edb"/><stop offset="1" stop-color="#5a99ff"/>
+    </linearGradient>
+    <linearGradient id="light" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#ffffff"/><stop offset="1" stop-color="#95edec"/>
+    </linearGradient>
+    <linearGradient id="ice" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#ffffff"/><stop offset="1" stop-color="#a8c6ff"/>
+    </linearGradient>
+    <radialGradient id="orb" cx=".35" cy=".22" r=".8">
+      <stop stop-color="white"/><stop offset=".5" stop-color="#befcf3"/><stop offset="1" stop-color="#43bace"/>
+    </radialGradient>
+    <radialGradient id="haze"><stop stop-color="#618af8" stop-opacity=".5"/><stop offset="1" stop-color="#8fafff" stop-opacity="0"/></radialGradient>
+  </defs>
+  <ellipse cx="176" cy="254" rx="136" ry="33" fill="url(#haze)"/>
+  <g fill="none" stroke="#fff">
+    <circle cx="174" cy="147" r="122" opacity=".85"/>
+    <circle cx="174" cy="147" r="106" stroke-dasharray="2,6"/>
+    <ellipse cx="178" cy="163" rx="173" ry="55" transform="rotate(-18 178 163)" stroke-width="1.6"/>
+  </g>
+  <path d="M75 143L169 102L278 137L179 193Z" fill="#436ce3"/>
+  <path d="M75 143L42 116L139 77L169 102Z" fill="url(#ice)" stroke="white"/>
+  <path d="M169 102L208 72L315 106L278 137Z" fill="url(#light)" stroke="white"/>
+  <g transform="rotate(17 218 102)">
+    <rect x="181" y="46" width="74" height="112" rx="10" fill="url(#ice)" stroke="white" stroke-width="2"/>
+    <rect x="189" y="54" width="58" height="76" rx="6" fill="url(#box)"/>
+    <path d="M218 70L225 86L241 91L225 97L218 114L212 97L195 91L212 86Z" fill="white"/>
+    <rect x="198" y="137" width="36" height="4" rx="2" fill="#739af6"/>
+  </g>
+  <g transform="rotate(-18 145 121)">
+    <rect x="135" y="92" width="23" height="112" rx="11" fill="url(#ice)" stroke="white" stroke-width="2"/>
+    <rect x="132" y="92" width="29" height="14" rx="6" fill="url(#box)"/>
+    <circle cx="146" cy="67" r="35" fill="url(#orb)" stroke="#fff" stroke-width="2.5"/>
+    <path d="M146 44L152 60L169 67L152 73L146 90L140 73L124 67L140 60Z" fill="white"/>
+    <circle cx="146" cy="121" r="4" fill="#527bfc"/>
+  </g>
+  <path d="M75 143L179 183V269L75 225Z" fill="url(#box)"/>
+  <path d="M179 183L278 137V222L179 269Z" fill="url(#side)"/>
+  <path d="M75 143L179 183L148 209L47 165Z" fill="url(#ice)" stroke="white"/>
+  <path d="M179 183L278 137L307 160L209 208Z" fill="url(#light)" stroke="white"/>
+  <path d="M91 202L121 214M91 211L112 220" stroke="#d3efff" stroke-width="4" stroke-linecap="round"/>
+  <path d="M243 204L260 196M251 200V215" stroke="#bce6ff" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="55" cy="204" r="9" fill="url(#orb)" stroke="#fff"/>
+  <circle cx="296" cy="59" r="7" fill="url(#box)"/>
+  <path d="M58 48L62 60L74 64L62 68L58 80L54 68L42 64L54 60Z" fill="#548aff"/>
+  <path d="M310 186L313 196L323 199L313 202L310 212L307 202L297 199L307 196Z" fill="#fff"/>
+</svg>
