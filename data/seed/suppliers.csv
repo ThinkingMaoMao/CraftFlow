@@ -1,0 +1,9 @@
+CRAFTFLOW_V1,id,name,country,category,minQuantity,leadDays,onTimeRate,responseHours,baseUnitPriceUsd,certification,verified
+SUP-001,GreenPack Studio,China,环保包装,500,18,0.95,6,2.25,GOTS;OEKO-TEX,1
+SUP-002,Pacific Print Works,Vietnam,纸质包装,500,22,0.91,10,1.95,FSC,1
+SUP-003,YunCraft Textile,China,纺织服饰,300,27,0.97,5,4.80,OEKO-TEX;BSCI,1
+SUP-004,Euro Gift Manufacturing,Germany,生活用品,400,21,0.96,8,7.10,ISO9001,1
+SUP-005,Sunrise Creative Factory,China,生活用品,200,25,0.88,16,5.90,ISO9001,1
+SUP-006,Maple Loom,Canada,纺织服饰,500,19,0.93,12,8.20,WRAP,1
+SUP-007,Quick Carton Alliance,India,纸质包装,1000,16,0.82,30,1.45,FSC,0
+

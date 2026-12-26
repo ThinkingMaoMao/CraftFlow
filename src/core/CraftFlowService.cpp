@@ -1,0 +1,438 @@
+#include "core/CraftFlowService.h"
+
+#include <QDate>
+#include <QSet>
+#include <QUuid>
+
+#include <algorithm>
+#include <cmath>
+
+namespace craftflow {
+
+CraftFlowService::CraftFlowService(FileRepository repository)
+    : m_repository(std::move(repository)) {}
+
+void CraftFlowService::load() {
+    m_repository.seedIfMissing();
+    m_orders = m_repository.loadOrders();
+    m_suppliers = m_repository.loadSuppliers();
+    m_quotes = m_repository.loadQuotes();
+    m_milestones = m_repository.loadMilestones();
+    validateData();
+}
+
+void CraftFlowService::saveAll() const {
+    m_repository.saveOrders(m_orders);
+    m_repository.saveSuppliers(m_suppliers);
+    m_repository.saveQuotes(m_quotes);
+    m_repository.saveMilestones(m_milestones);
+}
+
+void CraftFlowService::validateData() const {
+    QSet<QString> orderIds;
+    QSet<QString> supplierIds;
+    QSet<QString> quoteIds;
+    QSet<QString> milestoneIds;
+    for (const RfqOrder& order : m_orders) {
+        if (orderIds.contains(order.id)) {
+            throw ImportException(QStringLiteral("订单编号重复：%1").arg(order.id));
+        }
+        orderIds.insert(order.id);
+        order.validate();
+    }
+    for (const Supplier& supplier : m_suppliers) {
+        if (supplierIds.contains(supplier.id)) {
+            throw ImportException(QStringLiteral("供应商编号重复：%1").arg(supplier.id));
+        }
+        supplierIds.insert(supplier.id);
+        supplier.validate();
+    }
+    for (const Quotation& quote : m_quotes) {
+        if (quoteIds.contains(quote.id)) {
+            throw ImportException(QStringLiteral("报价编号重复：%1").arg(quote.id));
+        }
+        if (!orderIds.contains(quote.orderId)) {
+            throw ImportException(QStringLiteral("报价 %1 引用了不存在的订单 %2。").arg(quote.id, quote.orderId));
+        }
+        if (!supplierIds.contains(quote.supplierId)) {
+            throw ImportException(QStringLiteral("报价 %1 引用了不存在的供应商 %2。").arg(quote.id, quote.supplierId));
+        }
+        quoteIds.insert(quote.id);
+        quote.validate();
+    }
+    for (const Milestone& milestone : m_milestones) {
+        if (milestoneIds.contains(milestone.id)) {
+            throw ImportException(QStringLiteral("里程碑编号重复：%1").arg(milestone.id));
+        }
+        if (!orderIds.contains(milestone.orderId)) {
+            throw ImportException(QStringLiteral("里程碑 %1 引用了不存在的订单 %2。")
+                                      .arg(milestone.id, milestone.orderId));
+        }
+        milestoneIds.insert(milestone.id);
+        milestone.validate();
+    }
+}
+
+const std::vector<RfqOrder>& CraftFlowService::orders() const { return m_orders; }
+const std::vector<Supplier>& CraftFlowService::suppliers() const { return m_suppliers; }
+const std::vector<Quotation>& CraftFlowService::quotes() const { return m_quotes; }
+const std::vector<Milestone>& CraftFlowService::milestones() const { return m_milestones; }
+QString CraftFlowService::dataDirectory() const { return m_repository.dataDirectory(); }
+
+std::vector<TrainingRecord> CraftFlowService::loadTrainingRecords(const QString& path) const {
+    return m_repository.loadTrainingRecords(path);
+}
+
+const RfqOrder& CraftFlowService::requireOrder(const QString& id) const {
+    const auto it = std::find_if(m_orders.cbegin(), m_orders.cend(),
+                                 [&id](const RfqOrder& item) { return item.id == id; });
+    if (it == m_orders.cend()) {
+        throw ValidationException(QStringLiteral("找不到订单：%1").arg(id));
+    }
+    return *it;
+}
+
+const Supplier& CraftFlowService::requireSupplier(const QString& id) const {
+    const auto it = std::find_if(m_suppliers.cbegin(), m_suppliers.cend(),
+                                 [&id](const Supplier& item) { return item.id == id; });
+    if (it == m_suppliers.cend()) {
+        throw ValidationException(QStringLiteral("找不到供应商：%1").arg(id));
+    }
+    return *it;
+}
+
+QString CraftFlowService::newId(const QString& prefix) {
+    return prefix + QStringLiteral("-") +
+           QUuid::createUuid().toString(QUuid::WithoutBraces).left(8).toUpper();
+}
+
+QString CraftFlowService::addOrder(RfqOrder order) {
+    if (order.id.trimmed().isEmpty()) {
+        order.id = newId(QStringLiteral("RFQ"));
+    }
+    order.validate();
+    if (std::any_of(m_orders.cbegin(), m_orders.cend(),
+                    [&order](const RfqOrder& item) { return item.id == order.id; })) {
+        throw ValidationException(QStringLiteral("订单编号已经存在：%1").arg(order.id));
+    }
+    m_orders.push_back(order);
+    m_repository.saveOrders(m_orders);
+    return order.id;
+}
+
+void CraftFlowService::updateOrder(RfqOrder order) {
+    order.validate();
+    const auto it = std::find_if(m_orders.begin(), m_orders.end(),
+                                 [&order](const RfqOrder& item) { return item.id == order.id; });
+    if (it == m_orders.end()) {
+        throw ValidationException(QStringLiteral("要修改的订单不存在：%1").arg(order.id));
+    }
+    *it = order;
+    m_repository.saveOrders(m_orders);
+}
+
+void CraftFlowService::removeOrder(const QString& id) {
+    const auto oldSize = m_orders.size();
+    m_orders.erase(std::remove_if(m_orders.begin(), m_orders.end(),
+                                  [&id](const RfqOrder& item) { return item.id == id; }),
+                   m_orders.end());
+    if (m_orders.size() == oldSize) {
+        throw ValidationException(QStringLiteral("要删除的订单不存在：%1").arg(id));
+    }
+    m_quotes.erase(std::remove_if(m_quotes.begin(), m_quotes.end(),
+                                  [&id](const Quotation& item) { return item.orderId == id; }),
+                   m_quotes.end());
+    m_milestones.erase(std::remove_if(m_milestones.begin(), m_milestones.end(),
+                                      [&id](const Milestone& item) { return item.orderId == id; }),
+                       m_milestones.end());
+    saveAll();
+}
+
+QString CraftFlowService::addSupplier(Supplier supplier) {
+    if (supplier.id.trimmed().isEmpty()) {
+        supplier.id = newId(QStringLiteral("SUP"));
+    }
+    supplier.validate();
+    if (std::any_of(m_suppliers.cbegin(), m_suppliers.cend(),
+                    [&supplier](const Supplier& item) { return item.id == supplier.id; })) {
+        throw ValidationException(QStringLiteral("供应商编号已经存在：%1").arg(supplier.id));
+    }
+    m_suppliers.push_back(supplier);
+    m_repository.saveSuppliers(m_suppliers);
+    return supplier.id;
+}
+
+void CraftFlowService::updateSupplier(Supplier supplier) {
+    supplier.validate();
+    const auto it = std::find_if(m_suppliers.begin(), m_suppliers.end(),
+                                 [&supplier](const Supplier& item) { return item.id == supplier.id; });
+    if (it == m_suppliers.end()) {
+        throw ValidationException(QStringLiteral("要修改的供应商不存在：%1").arg(supplier.id));
+    }
+    *it = supplier;
+    m_repository.saveSuppliers(m_suppliers);
+}
+
+void CraftFlowService::removeSupplier(const QString& id) {
+    if (std::any_of(m_quotes.cbegin(), m_quotes.cend(),
+                    [&id](const Quotation& quote) { return quote.supplierId == id; })) {
+        throw ValidationException(QStringLiteral("该供应商仍有报价记录，不能直接删除。"));
+    }
+    const auto oldSize = m_suppliers.size();
+    m_suppliers.erase(std::remove_if(m_suppliers.begin(), m_suppliers.end(),
+                                     [&id](const Supplier& item) { return item.id == id; }),
+                      m_suppliers.end());
+    if (m_suppliers.size() == oldSize) {
+        throw ValidationException(QStringLiteral("要删除的供应商不存在：%1").arg(id));
+    }
+    m_repository.saveSuppliers(m_suppliers);
+}
+
+QString CraftFlowService::addQuote(Quotation quote) {
+    if (quote.id.trimmed().isEmpty()) {
+        quote.id = newId(QStringLiteral("QUO"));
+    }
+    quote.validate();
+    requireOrder(quote.orderId);
+    requireSupplier(quote.supplierId);
+    if (std::any_of(m_quotes.cbegin(), m_quotes.cend(),
+                    [&quote](const Quotation& item) { return item.id == quote.id; })) {
+        throw ValidationException(QStringLiteral("报价编号已经存在：%1").arg(quote.id));
+    }
+    m_quotes.push_back(quote);
+    m_repository.saveQuotes(m_quotes);
+    return quote.id;
+}
+
+void CraftFlowService::updateQuote(Quotation quote) {
+    quote.validate();
+    requireOrder(quote.orderId);
+    requireSupplier(quote.supplierId);
+    const auto it = std::find_if(m_quotes.begin(), m_quotes.end(),
+                                 [&quote](const Quotation& item) { return item.id == quote.id; });
+    if (it == m_quotes.end()) {
+        throw ValidationException(QStringLiteral("要修改的报价不存在：%1").arg(quote.id));
+    }
+    *it = quote;
+    m_repository.saveQuotes(m_quotes);
+}
+
+void CraftFlowService::removeQuote(const QString& id) {
+    const auto oldSize = m_quotes.size();
+    m_quotes.erase(std::remove_if(m_quotes.begin(), m_quotes.end(),
+                                  [&id](const Quotation& item) { return item.id == id; }),
+                   m_quotes.end());
+    if (m_quotes.size() == oldSize) {
+        throw ValidationException(QStringLiteral("要删除的报价不存在：%1").arg(id));
+    }
+    m_repository.saveQuotes(m_quotes);
+}
+
+void CraftFlowService::markQuoteWon(const QString& quoteId) {
+    auto selected = std::find_if(m_quotes.begin(), m_quotes.end(),
+                                 [&quoteId](const Quotation& item) { return item.id == quoteId; });
+    if (selected == m_quotes.end()) {
+        throw ValidationException(QStringLiteral("要确认的报价不存在：%1").arg(quoteId));
+    }
+    selected->status = QStringLiteral("已中选");
+    for (Quotation& quote : m_quotes) {
+        if (quote.orderId == selected->orderId && quote.id != selected->id &&
+            (quote.status == QStringLiteral("已提交") || quote.status == QStringLiteral("已中选"))) {
+            quote.status = QStringLiteral("未中选");
+        }
+    }
+    for (RfqOrder& order : m_orders) {
+        if (order.id == selected->orderId) {
+            order.status = QStringLiteral("生产中");
+            break;
+        }
+    }
+    saveAll();
+}
+
+QString CraftFlowService::addMilestone(Milestone milestone) {
+    if (milestone.id.trimmed().isEmpty()) {
+        milestone.id = newId(QStringLiteral("MIL"));
+    }
+    milestone.validate();
+    requireOrder(milestone.orderId);
+    if (std::any_of(m_milestones.cbegin(), m_milestones.cend(),
+                    [&milestone](const Milestone& item) { return item.id == milestone.id; })) {
+        throw ValidationException(QStringLiteral("里程碑编号已经存在：%1").arg(milestone.id));
+    }
+    m_milestones.push_back(milestone);
+    m_repository.saveMilestones(m_milestones);
+    return milestone.id;
+}
+
+void CraftFlowService::updateMilestone(Milestone milestone) {
+    milestone.validate();
+    const auto it = std::find_if(m_milestones.begin(), m_milestones.end(),
+                                 [&milestone](const Milestone& item) { return item.id == milestone.id; });
+    if (it == m_milestones.end()) {
+        throw ValidationException(QStringLiteral("要修改的里程碑不存在：%1").arg(milestone.id));
+    }
+    *it = milestone;
+    m_repository.saveMilestones(m_milestones);
+}
+
+void CraftFlowService::removeMilestone(const QString& id) {
+    const auto oldSize = m_milestones.size();
+    m_milestones.erase(std::remove_if(m_milestones.begin(), m_milestones.end(),
+                                      [&id](const Milestone& item) { return item.id == id; }),
+                       m_milestones.end());
+    if (m_milestones.size() == oldSize) {
+        throw ValidationException(QStringLiteral("要删除的里程碑不存在：%1").arg(id));
+    }
+    m_repository.saveMilestones(m_milestones);
+}
+
+bool CraftFlowService::sameCategory(const QString& left, const QString& right) {
+    return left.trimmed().compare(right.trimmed(), Qt::CaseInsensitive) == 0 ||
+           left.contains(right, Qt::CaseInsensitive) ||
+           right.contains(left, Qt::CaseInsensitive);
+}
+
+double CraftFlowService::scoreSupplier(const RfqOrder& order, const Supplier& supplier) {
+    double score = 0.0;
+    if (sameCategory(order.category, supplier.category)) {
+        score += 32.0;
+    }
+    if (order.quantity >= supplier.minQuantity) {
+        score += 20.0;
+    } else if (order.quantity >= supplier.minQuantity * 0.75) {
+        score += 10.0;
+    }
+    score += supplier.onTimeRate * 25.0;
+    const int availableDays = std::max(0, static_cast<int>(QDate::currentDate().daysTo(order.targetDate)));
+    if (supplier.leadDays <= availableDays) {
+        score += 13.0;
+    } else if (supplier.leadDays <= availableDays + 5) {
+        score += 7.0;
+    }
+    if (supplier.responseHours <= 12) {
+        score += 5.0;
+    } else if (supplier.responseHours <= 24) {
+        score += 3.0;
+    }
+    if (supplier.verified) {
+        score += 5.0;
+    }
+    return std::clamp(score, 0.0, 100.0);
+}
+
+QStringList CraftFlowService::supplierReasons(const RfqOrder& order, const Supplier& supplier) {
+    QStringList reasons;
+    if (sameCategory(order.category, supplier.category)) {
+        reasons << QStringLiteral("定制能力匹配");
+    }
+    if (order.quantity >= supplier.minQuantity) {
+        reasons << QStringLiteral("数量满足起订量");
+    } else {
+        reasons << QStringLiteral("数量低于起订量，需要协商");
+    }
+    if (supplier.onTimeRate >= 0.93) {
+        reasons << QStringLiteral("历史履约稳定");
+    } else if (supplier.onTimeRate < 0.85) {
+        reasons << QStringLiteral("历史延期率偏高");
+    }
+    const int availableDays = std::max(0, static_cast<int>(QDate::currentDate().daysTo(order.targetDate)));
+    if (supplier.leadDays > availableDays) {
+        reasons << QStringLiteral("常规交期超出目标 %1 天").arg(supplier.leadDays - availableDays);
+    }
+    return reasons;
+}
+
+std::vector<SupplierRecommendation> CraftFlowService::recommendSuppliers(const RfqOrder& order) const {
+    std::vector<SupplierRecommendation> result;
+    result.reserve(m_suppliers.size());
+    for (const Supplier& supplier : m_suppliers) {
+        result.push_back({&supplier, scoreSupplier(order, supplier), supplierReasons(order, supplier)});
+    }
+    std::sort(result.begin(), result.end(),
+              [](const SupplierRecommendation& left, const SupplierRecommendation& right) {
+                  return left.score > right.score;
+              });
+    return result;
+}
+
+std::vector<QuoteAnalysis> CraftFlowService::analyzeQuotes(const QString& orderId,
+                                                           const RiskPredictor& predictor) const {
+    const RfqOrder& order = requireOrder(orderId);
+    std::vector<QuoteAnalysis> result;
+    for (const Quotation& quote : m_quotes) {
+        if (quote.orderId != orderId) {
+            continue;
+        }
+        const Supplier& supplier = requireSupplier(quote.supplierId);
+        QuoteAnalysis analysis;
+        analysis.quote = quote;
+        analysis.supplierName = supplier.name;
+        analysis.totalUsd = quote.totalUsd(order.quantity);
+        analysis.risk = predictor.predict(order, quote, supplier);
+        analysis.recommendationScore = scoreSupplier(order, supplier);
+        result.push_back(std::move(analysis));
+    }
+    if (!result.empty()) {
+        const auto costRange = std::minmax_element(
+            result.cbegin(), result.cend(),
+            [](const QuoteAnalysis& left, const QuoteAnalysis& right) {
+                return left.totalUsd < right.totalUsd;
+            });
+        const auto leadRange = std::minmax_element(
+            result.cbegin(), result.cend(),
+            [](const QuoteAnalysis& left, const QuoteAnalysis& right) {
+                return left.quote.leadDays < right.quote.leadDays;
+            });
+        const double minCost = costRange.first->totalUsd;
+        const double maxCost = costRange.second->totalUsd;
+        const int minLead = leadRange.first->quote.leadDays;
+        const int maxLead = leadRange.second->quote.leadDays;
+        for (QuoteAnalysis& analysis : result) {
+            const double costScore = maxCost > minCost
+                ? (1.0 - (analysis.totalUsd - minCost) / (maxCost - minCost)) * 100.0
+                : 100.0;
+            const double leadScore = maxLead > minLead
+                ? (1.0 - static_cast<double>(analysis.quote.leadDays - minLead) / (maxLead - minLead)) * 100.0
+                : 100.0;
+            const double riskScore = (1.0 - analysis.risk.probability) * 100.0;
+            const double supplierScore = analysis.recommendationScore;
+            analysis.recommendationScore =
+                0.42 * supplierScore + 0.28 * riskScore + 0.16 * costScore + 0.14 * leadScore;
+        }
+    }
+    std::sort(result.begin(), result.end(),
+              [](const QuoteAnalysis& left, const QuoteAnalysis& right) {
+                  return left.recommendationScore > right.recommendationScore;
+              });
+    return result;
+}
+
+EvaluationReport CraftFlowService::evaluate(const std::vector<TrainingRecord>& records,
+                                            NaiveBayesRiskPredictor& model) const {
+    return DatasetEvaluator::evaluate(records, model);
+}
+
+int CraftFlowService::highRiskQuoteCount() const {
+    RuleRiskPredictor predictor;
+    int count = 0;
+    for (const RfqOrder& order : m_orders) {
+        for (const Quotation& quote : m_quotes) {
+            if (quote.orderId != order.id) {
+                continue;
+            }
+            try {
+                const Supplier& supplier = requireSupplier(quote.supplierId);
+                if (predictor.predict(order, quote, supplier).level == RiskLevel::High) {
+                    ++count;
+                }
+            } catch (const CraftFlowException&) {
+                continue;
+            }
+        }
+    }
+    return count;
+}
+
+} // namespace craftflow
+

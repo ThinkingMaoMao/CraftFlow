@@ -1,0 +1,7 @@
+CRAFTFLOW_V1,id,title,buyer,country,category,quantity,unitBudget,currency,targetDate,customization,complexity,status,notes
+RFQ-2027-001,春季环保帆布袋,North Harbor Retail,United Kingdom,环保包装,1200,3.80,USD,2027-02-20,米白色再生棉布；双面三色丝印；加内侧拉链袋,3,待报价,客户要求提供 OEKO-TEX 或同等环保证明
+RFQ-2027-002,咖啡品牌礼盒套装,Maple & Bean,Canada,纸质包装,800,6.50,USD,2027-01-28,黑色触感纸；烫金 Logo；EVA 内托；磁吸翻盖,4,报价比较,春节前必须完成生产
+RFQ-2027-003,轻户外定制水杯,Alpine Day,GERMANY,生活用品,500,8.90,EUR,2027-03-12,哑光喷粉；激光刻字；防漏盖；单件独立礼盒,3,待报价,杯体容量 650ml，颜色 Pantone 295C
+RFQ-2027-004,精品咖啡豆小批量包装,Studio Kaffe,France,纸质包装,600,2.40,EUR,2027-02-08,食品级牛皮纸；单向排气阀；可降解内膜；四色印刷,3,生产中,已确认环保油墨和食品接触证明
+RFQ-2027-005,宠物品牌联名围巾,Wild Paws,Australia,纺织服饰,350,7.20,USD,2027-02-25,摇粒绒面料；双色提花；织唛；独立纸卡包装,4,待报价,两款配色各 175 件
+

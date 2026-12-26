@@ -1,0 +1,66 @@
+#pragma once
+
+#include "core/AiModels.h"
+#include "core/Models.h"
+#include "infra/FileRepository.h"
+
+#include <QString>
+
+#include <vector>
+
+namespace craftflow {
+
+class CraftFlowService {
+public:
+    explicit CraftFlowService(FileRepository repository);
+
+    void load();
+    void saveAll() const;
+    void validateData() const;
+
+    const std::vector<RfqOrder>& orders() const;
+    const std::vector<Supplier>& suppliers() const;
+    const std::vector<Quotation>& quotes() const;
+    const std::vector<Milestone>& milestones() const;
+    QString dataDirectory() const;
+    std::vector<TrainingRecord> loadTrainingRecords(const QString& path = {}) const;
+
+    const RfqOrder& requireOrder(const QString& id) const;
+    const Supplier& requireSupplier(const QString& id) const;
+
+    QString addOrder(RfqOrder order);
+    void updateOrder(RfqOrder order);
+    void removeOrder(const QString& id);
+    QString addSupplier(Supplier supplier);
+    void updateSupplier(Supplier supplier);
+    void removeSupplier(const QString& id);
+    QString addQuote(Quotation quote);
+    void updateQuote(Quotation quote);
+    void removeQuote(const QString& id);
+    void markQuoteWon(const QString& quoteId);
+    QString addMilestone(Milestone milestone);
+    void updateMilestone(Milestone milestone);
+    void removeMilestone(const QString& id);
+
+    std::vector<SupplierRecommendation> recommendSuppliers(const RfqOrder& order) const;
+    std::vector<QuoteAnalysis> analyzeQuotes(const QString& orderId,
+                                             const RiskPredictor& predictor) const;
+    EvaluationReport evaluate(const std::vector<TrainingRecord>& records,
+                              NaiveBayesRiskPredictor& model) const;
+    int highRiskQuoteCount() const;
+
+private:
+    FileRepository m_repository;
+    std::vector<RfqOrder> m_orders;
+    std::vector<Supplier> m_suppliers;
+    std::vector<Quotation> m_quotes;
+    std::vector<Milestone> m_milestones;
+
+    static QString newId(const QString& prefix);
+    static bool sameCategory(const QString& left, const QString& right);
+    static double scoreSupplier(const RfqOrder& order, const Supplier& supplier);
+    static QStringList supplierReasons(const RfqOrder& order, const Supplier& supplier);
+};
+
+} // namespace craftflow
+
