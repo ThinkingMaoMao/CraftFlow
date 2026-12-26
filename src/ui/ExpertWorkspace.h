@@ -19,6 +19,7 @@ class ExpertWorkspace final : public QWidget {
 public:
     explicit ExpertWorkspace(CraftFlowService& service,
                              std::function<void()> createProjectCallback = {},
+                             std::function<void()> changedCallback = {},
                              QWidget* parent = nullptr);
     void setActiveProject(const QString& projectId);
     void reload();
@@ -29,6 +30,7 @@ private:
     QString m_activeSessionId;
     QString m_activeProjectId;
     std::function<void()> m_createProjectCallback;
+    std::function<void()> m_changedCallback;
     bool m_loadingSession = false;
 
     QTreeWidget* m_sessionTree = nullptr;
@@ -50,6 +52,7 @@ private:
     void addConversation();
     void renameActiveSession();
     void deleteActiveSession();
+    void deleteCurrentProject();
     void openTeamManager();
     void askExperts(const QString& question);
     void generateActionPlan();

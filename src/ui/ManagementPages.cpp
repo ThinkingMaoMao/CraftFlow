@@ -16,6 +16,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMap>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QTableWidget>
@@ -145,7 +146,7 @@ TeamPage::TeamPage(CraftFlowService& service,
     root->setSpacing(14);
     root->addWidget(introBanner(
         QStringLiteral("团队与负责人 · 每一环都必须有人负责"),
-        QStringLiteral("同一个账号下的 1–10 名项目成员共享本地数据。成员可以承担项目、采购、财务、选品、合规和交付职责；项目与任务中的负责人必须来自这里的团队名单。")));
+        QStringLiteral("同一个账号下的 1–10 名项目成员共享本地数据。成员可以承担项目、采购、财务、选品、合规和交付职责；项目总负责人和每个节点负责人必须来自这里的团队名单。双击成员可查看对接方向、负责项目、完成率和按年度/季度分类的任务业绩。")));
     auto* panel = new QFrame;
     panel->setObjectName(QStringLiteral("panel"));
     auto* layout = new QVBoxLayout(panel);
@@ -160,10 +161,10 @@ TeamPage::TeamPage(CraftFlowService& service,
     header->addStretch();
     header->addWidget(m_capacity);
     layout->addLayout(header);
-    m_table = new QTableWidget(0, 5);
+    m_table = new QTableWidget(0, 6);
     m_table->setHorizontalHeaderLabels({
-        QStringLiteral("成员"), QStringLiteral("角色"), QStringLiteral("负责方向"),
-        QStringLiteral("负责项目"), QStringLiteral("待完成任务")
+        QStringLiteral("成员"), QStringLiteral("角色"), QStringLiteral("对接 / 负责方向"),
+        QStringLiteral("负责项目"), QStringLiteral("已完成任务"), QStringLiteral("待完成任务")
     });
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -192,7 +193,7 @@ TeamPage::TeamPage(CraftFlowService& service,
     connect(m_addButton, &QPushButton::clicked, this, [this]() { addMember(); });
     connect(edit, &QPushButton::clicked, this, [this]() { editMember(); });
     connect(remove, &QPushButton::clicked, this, [this]() { removeMember(); });
-    connect(m_table, &QTableWidget::cellDoubleClicked, this, [this](int, int) { editMember(); });
+    connect(m_table, &QTableWidget::cellDoubleClicked, this, [this](int, int) { showMemberDetails(); });
     reload();
 }
 
@@ -207,7 +208,12 @@ void TeamPage::reload() {
         const int projects = static_cast<int>(std::count_if(
             m_service.orders().cbegin(), m_service.orders().cend(),
             [&member](const RfqOrder& order) { return order.owner == member.name; }));
-        const int tasks = static_cast<int>(std::count_if(
+        const int completedTasks = static_cast<int>(std::count_if(
+            m_service.milestones().cbegin(), m_service.milestones().cend(),
+            [&member](const Milestone& item) {
+                return item.owner == member.name && item.status == QStringLiteral("已完成");
+            }));
+        const int pendingTasks = static_cast<int>(std::count_if(
             m_service.milestones().cbegin(), m_service.milestones().cend(),
             [&member](const Milestone& item) {
                 return item.owner == member.name && item.status != QStringLiteral("已完成");
@@ -218,7 +224,8 @@ void TeamPage::reload() {
         setCell(m_table, row, 1, member.role);
         setCell(m_table, row, 2, member.specialty);
         setCell(m_table, row, 3, QString::number(projects));
-        setCell(m_table, row, 4, QString::number(tasks));
+        setCell(m_table, row, 4, QString::number(completedTasks));
+        setCell(m_table, row, 5, QString::number(pendingTasks));
     }
 }
 
@@ -284,6 +291,57 @@ void TeamPage::removeMember() {
     }
 }
 
+void TeamPage::showMemberDetails() {
+    const QString id = selectedId();
+    if (id.isEmpty()) {
+        QMessageBox::information(this, QStringLiteral("成员详情"), QStringLiteral("请先选择一名成员。"));
+        return;
+    }
+    const auto it = std::find_if(m_service.teamMembers().cbegin(), m_service.teamMembers().cend(),
+                                 [&id](const TeamMember& item) { return item.id == id; });
+    if (it == m_service.teamMembers().cend()) {
+        return;
+    }
+    QStringList projects;
+    for (const RfqOrder& order : m_service.orders()) {
+        if (order.owner == it->name) {
+            projects << QStringLiteral("• %1（%2，总负责人）").arg(order.title, order.status);
+        }
+    }
+    QMap<QString, QPair<int, int>> quarters;
+    int completed = 0;
+    int total = 0;
+    for (const Milestone& task : m_service.milestones()) {
+        if (task.owner != it->name) continue;
+        const QString quarter = QStringLiteral("%1 年 Q%2")
+                                    .arg(task.dueDate.year())
+                                    .arg((task.dueDate.month() - 1) / 3 + 1);
+        auto& count = quarters[quarter];
+        ++total;
+        if (task.status == QStringLiteral("已完成")) {
+            ++count.first;
+            ++completed;
+        } else {
+            ++count.second;
+        }
+    }
+    QStringList performance;
+    for (auto quarter = quarters.cbegin(); quarter != quarters.cend(); ++quarter) {
+        performance << QStringLiteral("• %1：完成 %2 项，待办 %3 项")
+                           .arg(quarter.key()).arg(quarter.value().first).arg(quarter.value().second);
+    }
+    const double rate = total > 0 ? completed * 100.0 / total : 0.0;
+    QMessageBox::information(this, QStringLiteral("团队成员详情"),
+        QStringLiteral("%1（%2）\n\n角色：%3\n对接 / 负责方向：%4\n当前状态：%5\n\n"
+                       "负责项目：\n%6\n\n任务业绩：完成 %7 / %8（%9%），统计来自当前项目的任务状态。\n\n"
+                       "按年度和季度分类：\n%10")
+            .arg(it->name, it->id, it->role, it->specialty,
+                 it->active ? QStringLiteral("启用") : QStringLiteral("停用"),
+                 projects.isEmpty() ? QStringLiteral("暂无作为项目总负责人的项目") : projects.join('\n'))
+            .arg(completed).arg(total).arg(rate, 0, 'f', 1)
+            .arg(performance.isEmpty() ? QStringLiteral("暂无任务记录") : performance.join('\n')));
+}
+
 DataImportPage::DataImportPage(CraftFlowService& service,
                                std::function<void()> importedCallback,
                                QWidget* parent)
@@ -321,7 +379,9 @@ DataImportPage::DataImportPage(CraftFlowService& service,
     importButton->setProperty("role", QStringLiteral("primary"));
     configLayout->addWidget(importButton, 0, Qt::AlignLeft);
     auto* note = new QLabel(QStringLiteral(
-        "CSV 必须由用户从自己有权使用的账号导出。系统不保存平台密码、Cookie，不爬取国际站后台，也不把真实客户文件提交到 Git。"));
+        "真实商业数据来源：用户有权使用的阿里国际站询盘/客户导出、企业 CRM 导出、业务员整理的客户需求表、"
+        "供应商主动提交的档案或报价表，以及后续获得官方授权的 API。CSV 必须由用户从自己有权使用的账号导出；"
+        "系统不保存平台密码、Cookie，不爬取国际站后台，也不把真实客户文件提交到 Git。"));
     note->setObjectName(QStringLiteral("muted"));
     note->setWordWrap(true);
     configLayout->addWidget(note);

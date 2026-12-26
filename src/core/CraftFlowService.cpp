@@ -217,6 +217,20 @@ void CraftFlowService::removeOrder(const QString& id) {
     m_milestones.erase(std::remove_if(m_milestones.begin(), m_milestones.end(),
                                       [&id](const Milestone& item) { return item.orderId == id; }),
                        m_milestones.end());
+    QSet<QString> removedSessions;
+    for (const ExpertSession& session : m_expertSessions) {
+        if (session.projectId == id) {
+            removedSessions.insert(session.id);
+        }
+    }
+    m_expertSessions.erase(std::remove_if(m_expertSessions.begin(), m_expertSessions.end(),
+                                          [&id](const ExpertSession& item) { return item.projectId == id; }),
+                           m_expertSessions.end());
+    m_expertMessages.erase(std::remove_if(m_expertMessages.begin(), m_expertMessages.end(),
+                                          [&removedSessions](const ExpertChatMessage& item) {
+                                              return removedSessions.contains(item.sessionId);
+                                          }),
+                           m_expertMessages.end());
     saveAll();
 }
 

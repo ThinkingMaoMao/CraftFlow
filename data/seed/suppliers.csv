@@ -1,9 +1,9 @@
 CRAFTFLOW_V2,id,name,country,category,minQuantity,leadDays,onTimeRate,responseHours,baseUnitPriceUsd,certification,verified,source
-SUP-001,LumiStage Craft,China,应援棒,500,18,0.95,6,3.25,CE;RoHS;ISO9001,1,课程模拟数据
-SUP-002,ColorPop Print House,Vietnam,照片小卡,1000,22,0.91,10,0.42,FSC;ISO9001,1,课程模拟数据
-SUP-003,GlowMotion Electronics,China,应援棒,300,27,0.97,5,4.80,CE;RoHS;BSCI,1,课程模拟数据
-SUP-004,PartyBox Europe,Germany,派对用品,400,21,0.96,8,2.10,EN71;ISO9001,1,课程模拟数据
-SUP-005,Sunrise Party Supply,China,派对用品,200,25,0.88,16,1.90,EN71;ISO9001,1,课程模拟数据
-SUP-006,Maple Card Studio,Canada,照片小卡,500,19,0.93,12,0.72,FSC,1,课程模拟数据
-SUP-007,Quick Merch Alliance,India,应援礼盒,1000,16,0.82,30,5.45,FSC;SocialAudit,0,课程模拟数据
+SUP-001,LumiStage Craft,中国,应援棒,500,18,0.95,6,3.25,CE;RoHS;ISO9001,1,课程模拟数据
+SUP-002,ColorPop Print House,越南,照片小卡,1000,22,0.91,10,0.42,FSC;ISO9001,1,课程模拟数据
+SUP-003,GlowMotion Electronics,中国,应援棒,300,27,0.97,5,4.80,CE;RoHS;BSCI,1,课程模拟数据
+SUP-004,PartyBox Europe,德国,派对用品,400,21,0.96,8,2.10,EN71;ISO9001,1,课程模拟数据
+SUP-005,Sunrise Party Supply,中国,派对用品,200,25,0.88,16,1.90,EN71;ISO9001,1,课程模拟数据
+SUP-006,Maple Card Studio,加拿大,照片小卡,500,19,0.93,12,0.72,FSC,1,课程模拟数据
+SUP-007,Quick Merch Alliance,印度,应援礼盒,1000,16,0.82,30,5.45,FSC;SocialAudit,0,课程模拟数据
 

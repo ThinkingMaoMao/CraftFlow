@@ -72,6 +72,7 @@ private:
     RankedBarsWidget* m_rankedBars = nullptr;
     QLabel* m_aiInsight = nullptr;
     QTableWidget* m_deadlineTable = nullptr;
+    QTableWidget* m_portfolioTable = nullptr;
 
     StatCard* m_evalAccuracy = nullptr;
     StatCard* m_evalPrecision = nullptr;
@@ -116,6 +117,7 @@ private:
     void createSupplier();
     void editSelectedSupplier();
     void deleteSelectedSupplier();
+    void showSelectedSupplierDetails();
     void createQuote();
     void editSelectedQuote();
     void deleteSelectedQuote();
@@ -128,6 +130,9 @@ private:
     void editSelectedDeliveryTask();
     void completeSelectedDeliveryTask();
     void deleteSelectedDeliveryTask();
+    void editActiveProjectFromDelivery();
+    void completeActiveProject();
+    void reopenActiveProject();
 
     void runBuiltInEvaluation();
     void importEvaluationData();

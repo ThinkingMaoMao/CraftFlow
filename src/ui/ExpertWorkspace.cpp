@@ -146,10 +146,12 @@ std::optional<TeamMember> runMemberDialog(QWidget* parent, const TeamMember* exi
 
 ExpertWorkspace::ExpertWorkspace(CraftFlowService& service,
                                  std::function<void()> createProjectCallback,
+                                 std::function<void()> changedCallback,
                                  QWidget* parent)
     : QWidget(parent),
       m_service(service),
-      m_createProjectCallback(std::move(createProjectCallback)) {
+      m_createProjectCallback(std::move(createProjectCallback)),
+      m_changedCallback(std::move(changedCallback)) {
     setStyleSheet(pageStyle());
     buildInterface();
     reload();
@@ -165,17 +167,18 @@ void ExpertWorkspace::buildInterface() {
     auto* introLayout = new QHBoxLayout(intro);
     introLayout->setContentsMargins(18, 12, 18, 12);
     auto* introText = new QVBoxLayout;
-    auto* introTitle = new QLabel(QStringLiteral("AI 专家团队 · 先选项目和对话，再邀请专家参与"));
+    auto* introTitle = new QLabel(QStringLiteral("AI 行动规划 · 当前出口项目下的专家讨论与任务生成"));
     introTitle->setObjectName(QStringLiteral("introTitle"));
     auto* introBody = new QLabel(QStringLiteral(
-        "左侧按项目管理多个对话；每个对话可以单独选择财务、采购、选品、合规专家或自动组队。"
-        "专家会读取 CraftFlow 当前订单、报价、供应商与交付数据，结论保存在本机，不会上传外部网络。"));
+        "左侧是当前出口项目的多个对话，每个对话可单独选择财务、采购、选品、合规专家。"
+        "专家依据内置规则读取当前项目的产品规格、预算、供应商、报价和任务，不是在线大模型；把软件复制给别人后仍可离线分析，不需要 API Key。"
+        "“为当前项目生成行动清单”会把建议保存为带负责人和期限的正式任务。"));
     introBody->setObjectName(QStringLiteral("introBody"));
     introBody->setWordWrap(true);
     introText->addWidget(introTitle);
     introText->addWidget(introBody);
     introLayout->addLayout(introText, 1);
-    auto* localBadge = new QLabel(QStringLiteral("● 本地分析"));
+    auto* localBadge = new QLabel(QStringLiteral("● 内置专家规则 · 离线可用"));
     localBadge->setStyleSheet(QStringLiteral(
         "background:#e5f7f1;color:#147d68;border-radius:11px;padding:5px 11px;font-weight:700;"));
     introLayout->addWidget(localBadge);
@@ -192,7 +195,7 @@ void ExpertWorkspace::buildInterface() {
     auto* leftHeader = new QHBoxLayout;
     auto* leftTitle = new QLabel(QStringLiteral("项目与对话"));
     leftTitle->setObjectName(QStringLiteral("panelTitle"));
-    auto* localHint = new QLabel(QStringLiteral("自动保存"));
+    auto* localHint = new QLabel(QStringLiteral("随项目自动保存"));
     localHint->setObjectName(QStringLiteral("muted"));
     leftHeader->addWidget(leftTitle);
     leftHeader->addStretch();
@@ -200,7 +203,7 @@ void ExpertWorkspace::buildInterface() {
     leftLayout->addLayout(leftHeader);
 
     auto* createRow = new QHBoxLayout;
-    m_newProjectButton = new QPushButton(QStringLiteral("＋ 新建项目"));
+    m_newProjectButton = new QPushButton(QStringLiteral("＋ 新建出口项目"));
     m_newProjectButton->setProperty("role", QStringLiteral("accent"));
     m_newConversationButton = new QPushButton(QStringLiteral("＋ 新建对话"));
     m_newConversationButton->setProperty("role", QStringLiteral("primary"));
@@ -222,8 +225,10 @@ void ExpertWorkspace::buildInterface() {
     auto* editRow = new QHBoxLayout;
     auto* rename = new QPushButton(QStringLiteral("重命名"));
     auto* remove = new QPushButton(QStringLiteral("删除对话"));
+    auto* deleteProject = new QPushButton(QStringLiteral("删除当前项目"));
     editRow->addWidget(rename);
     editRow->addWidget(remove);
+    editRow->addWidget(deleteProject);
     leftLayout->addLayout(editRow);
 
     auto* teamButton = new QPushButton;
@@ -325,6 +330,7 @@ void ExpertWorkspace::buildInterface() {
     connect(m_newConversationButton, &QPushButton::clicked, this, [this]() { addConversation(); });
     connect(rename, &QPushButton::clicked, this, [this]() { renameActiveSession(); });
     connect(remove, &QPushButton::clicked, this, [this]() { deleteActiveSession(); });
+    connect(deleteProject, &QPushButton::clicked, this, [this]() { deleteCurrentProject(); });
     connect(teamButton, &QPushButton::clicked, this, [this]() { openTeamManager(); });
     connect(m_scopeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, [this](int) { updateExpertSelection(); });
@@ -361,6 +367,8 @@ void ExpertWorkspace::reload() {
 void ExpertWorkspace::setActiveProject(const QString& projectId) {
     m_activeProjectId = projectId;
     if (m_activeProjectId.isEmpty()) {
+        m_activeSessionId.clear();
+        refreshSessions();
         return;
     }
     const auto existing = std::find_if(m_service.expertSessions().cbegin(), m_service.expertSessions().cend(),
@@ -605,6 +613,33 @@ void ExpertWorkspace::deleteActiveSession() {
         refreshSessions();
     } catch (const std::exception& error) {
         QMessageBox::critical(this, QStringLiteral("删除对话"), QString::fromUtf8(error.what()));
+    }
+}
+
+void ExpertWorkspace::deleteCurrentProject() {
+    if (m_activeProjectId.isEmpty()) {
+        return;
+    }
+    QString title = m_activeProjectId;
+    try {
+        title = m_service.requireOrder(m_activeProjectId).title;
+    } catch (const CraftFlowException&) {}
+    if (QMessageBox::warning(
+            this, QStringLiteral("删除当前出口项目"),
+            QStringLiteral("确定删除“%1”吗？该项目的供应商报价、交付任务、专家会话和聊天记录都会一起删除，此操作不可撤销。")
+                .arg(title),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
+        return;
+    }
+    try {
+        m_service.removeOrder(m_activeProjectId);
+        m_activeProjectId.clear();
+        m_activeSessionId.clear();
+        if (m_changedCallback) {
+            m_changedCallback();
+        }
+    } catch (const std::exception& error) {
+        QMessageBox::critical(this, QStringLiteral("删除当前项目"), QString::fromUtf8(error.what()));
     }
 }
 

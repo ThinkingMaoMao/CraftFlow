@@ -58,7 +58,7 @@ struct RfqOrder {
     QDate targetDate;
     QString customization;
     int complexity = 1;
-    QString status = QStringLiteral("待报价");
+    QString status = QStringLiteral("项目立项");
     QString owner = QStringLiteral("待分配");
     QString source = QStringLiteral("用户录入");
     QString sourceRecordId;

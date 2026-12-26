@@ -31,6 +31,7 @@ private:
     void addMember();
     void editMember();
     void removeMember();
+    void showMemberDetails();
     QString selectedId() const;
 };
 
