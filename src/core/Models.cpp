@@ -59,6 +59,9 @@ void RfqOrder::validate() const {
     if (customization.trimmed().isEmpty()) {
         throw ValidationException(QStringLiteral("请填写定制规格。"));
     }
+    if (owner.trimmed().isEmpty() || source.trimmed().isEmpty()) {
+        throw ValidationException(QStringLiteral("订单必须填写负责人和数据来源。"));
+    }
 }
 
 void Supplier::validate() const {
@@ -73,6 +76,9 @@ void Supplier::validate() const {
     }
     if (baseUnitPriceUsd < 0.0 || !std::isfinite(baseUnitPriceUsd)) {
         throw ValidationException(QStringLiteral("供应商参考单价无效。"));
+    }
+    if (source.trimmed().isEmpty()) {
+        throw ValidationException(QStringLiteral("供应商必须填写数据来源。"));
     }
 }
 
@@ -100,6 +106,9 @@ void Quotation::validate() const {
     if (incoterm.trimmed().isEmpty()) {
         throw ValidationException(QStringLiteral("请选择贸易术语。"));
     }
+    if (source.trimmed().isEmpty()) {
+        throw ValidationException(QStringLiteral("报价必须填写数据来源。"));
+    }
 }
 
 void Milestone::validate() const {
@@ -108,6 +117,9 @@ void Milestone::validate() const {
     }
     if (!dueDate.isValid()) {
         throw ValidationException(QStringLiteral("里程碑日期无效。"));
+    }
+    if (owner.trimmed().isEmpty() || source.trimmed().isEmpty()) {
+        throw ValidationException(QStringLiteral("里程碑必须填写负责人和任务来源。"));
     }
 }
 
@@ -124,7 +136,8 @@ void TeamMember::validate() const {
 }
 
 void ExpertSession::validate() const {
-    if (id.trimmed().isEmpty() || projectName.trimmed().isEmpty() || title.trimmed().isEmpty()) {
+    if (id.trimmed().isEmpty() || projectId.trimmed().isEmpty() ||
+        projectName.trimmed().isEmpty() || title.trimmed().isEmpty()) {
         throw ValidationException(QStringLiteral("专家会话编号、项目名称和对话标题不能为空。"));
     }
     if (expertDomain < 0 || expertDomain > 5) {

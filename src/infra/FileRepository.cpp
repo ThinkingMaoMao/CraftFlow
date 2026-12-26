@@ -188,7 +188,7 @@ std::vector<QStringList> FileRepository::readRows(const QString& path, int colum
     if (parsed.empty()) {
         return {};
     }
-    if (parsed.front().size() != columns + 1 || parsed.front().first() != QStringLiteral("CRAFTFLOW_V1")) {
+    if (parsed.front().size() != columns + 1 || parsed.front().first() != QStringLiteral("CRAFTFLOW_V2")) {
         throw ImportException(QStringLiteral("文件格式或版本不匹配：%1").arg(path));
     }
     std::vector<QStringList> result;
@@ -215,7 +215,7 @@ void FileRepository::writeRows(const QString& path, const QStringList& header,
             throw StorageException(QStringLiteral("无法打开临时文件写入：%1").arg(pathText(temporary)), path);
         }
         QStringList magicHeader;
-        magicHeader << QStringLiteral("CRAFTFLOW_V1");
+        magicHeader << QStringLiteral("CRAFTFLOW_V2");
         for (const QString& field : header) {
             magicHeader << field;
         }
@@ -254,7 +254,7 @@ void FileRepository::writeRows(const QString& path, const QStringList& header,
 }
 
 std::vector<RfqOrder> FileRepository::loadOrders() const {
-    const auto rows = readRows(filePath(QStringLiteral("orders.csv")), 13);
+    const auto rows = readRows(filePath(QStringLiteral("orders.csv")), 16);
     std::vector<RfqOrder> result;
     result.reserve(rows.size());
     for (std::size_t i = 0; i < rows.size(); ++i) {
@@ -273,6 +273,9 @@ std::vector<RfqOrder> FileRepository::loadOrders() const {
         order.complexity = parseInt(valueOrEmpty(rows[i], 10), QStringLiteral("complexity"), line);
         order.status = valueOrEmpty(rows[i], 11);
         order.notes = valueOrEmpty(rows[i], 12);
+        order.owner = valueOrEmpty(rows[i], 13);
+        order.source = valueOrEmpty(rows[i], 14);
+        order.sourceRecordId = valueOrEmpty(rows[i], 15);
         order.validate();
         result.push_back(std::move(order));
     }
@@ -280,7 +283,7 @@ std::vector<RfqOrder> FileRepository::loadOrders() const {
 }
 
 std::vector<Supplier> FileRepository::loadSuppliers() const {
-    const auto rows = readRows(filePath(QStringLiteral("suppliers.csv")), 11);
+    const auto rows = readRows(filePath(QStringLiteral("suppliers.csv")), 12);
     std::vector<Supplier> result;
     result.reserve(rows.size());
     for (std::size_t i = 0; i < rows.size(); ++i) {
@@ -301,6 +304,7 @@ std::vector<Supplier> FileRepository::loadSuppliers() const {
             throw ImportException(QStringLiteral("第 %1 行的 verified 只能是 0 或 1。").arg(line));
         }
         supplier.verified = verified == QStringLiteral("1");
+        supplier.source = valueOrEmpty(rows[i], 11);
         supplier.validate();
         result.push_back(std::move(supplier));
     }
@@ -308,7 +312,7 @@ std::vector<Supplier> FileRepository::loadSuppliers() const {
 }
 
 std::vector<Quotation> FileRepository::loadQuotes() const {
-    const auto rows = readRows(filePath(QStringLiteral("quotes.csv")), 10);
+    const auto rows = readRows(filePath(QStringLiteral("quotes.csv")), 11);
     std::vector<Quotation> result;
     result.reserve(rows.size());
     for (std::size_t i = 0; i < rows.size(); ++i) {
@@ -324,6 +328,7 @@ std::vector<Quotation> FileRepository::loadQuotes() const {
         quote.incoterm = valueOrEmpty(rows[i], 7);
         quote.validUntil = parseDate(valueOrEmpty(rows[i], 8), QStringLiteral("validUntil"), line);
         quote.status = valueOrEmpty(rows[i], 9);
+        quote.source = valueOrEmpty(rows[i], 10);
         quote.validate();
         result.push_back(std::move(quote));
     }
@@ -331,7 +336,7 @@ std::vector<Quotation> FileRepository::loadQuotes() const {
 }
 
 std::vector<Milestone> FileRepository::loadMilestones() const {
-    const auto rows = readRows(filePath(QStringLiteral("milestones.csv")), 6);
+    const auto rows = readRows(filePath(QStringLiteral("milestones.csv")), 7);
     std::vector<Milestone> result;
     result.reserve(rows.size());
     for (std::size_t i = 0; i < rows.size(); ++i) {
@@ -343,6 +348,7 @@ std::vector<Milestone> FileRepository::loadMilestones() const {
         milestone.dueDate = parseDate(valueOrEmpty(rows[i], 3), QStringLiteral("dueDate"), line);
         milestone.status = valueOrEmpty(rows[i], 4);
         milestone.owner = valueOrEmpty(rows[i], 5);
+        milestone.source = valueOrEmpty(rows[i], 6);
         milestone.validate();
         result.push_back(std::move(milestone));
     }
@@ -371,18 +377,19 @@ std::vector<TeamMember> FileRepository::loadTeamMembers() const {
 }
 
 std::vector<ExpertSession> FileRepository::loadExpertSessions() const {
-    const auto rows = readRows(filePath(QStringLiteral("expert_sessions.csv")), 6);
+    const auto rows = readRows(filePath(QStringLiteral("expert_sessions.csv")), 7);
     std::vector<ExpertSession> result;
     result.reserve(rows.size());
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const int line = static_cast<int>(i) + 2;
         ExpertSession session;
         session.id = valueOrEmpty(rows[i], 0);
-        session.projectName = valueOrEmpty(rows[i], 1);
-        session.title = valueOrEmpty(rows[i], 2);
-        session.expertDomain = parseInt(valueOrEmpty(rows[i], 3), QStringLiteral("expertDomain"), line);
-        session.createdAt = QDateTime::fromString(valueOrEmpty(rows[i], 4), Qt::ISODateWithMs);
-        session.updatedAt = QDateTime::fromString(valueOrEmpty(rows[i], 5), Qt::ISODateWithMs);
+        session.projectId = valueOrEmpty(rows[i], 1);
+        session.projectName = valueOrEmpty(rows[i], 2);
+        session.title = valueOrEmpty(rows[i], 3);
+        session.expertDomain = parseInt(valueOrEmpty(rows[i], 4), QStringLiteral("expertDomain"), line);
+        session.createdAt = QDateTime::fromString(valueOrEmpty(rows[i], 5), Qt::ISODateWithMs);
+        session.updatedAt = QDateTime::fromString(valueOrEmpty(rows[i], 6), Qt::ISODateWithMs);
         session.validate();
         result.push_back(std::move(session));
     }
@@ -444,14 +451,16 @@ void FileRepository::saveOrders(const std::vector<RfqOrder>& orders) const {
         rows.push_back({item.id, item.title, item.buyer, item.country, item.category,
                         QString::number(item.quantity), QString::number(item.unitBudget, 'f', 2),
                         item.currency, item.targetDate.toString(Qt::ISODate), item.customization,
-                        QString::number(item.complexity), item.status, item.notes});
+                        QString::number(item.complexity), item.status, item.notes,
+                        item.owner, item.source, item.sourceRecordId});
     }
     writeRows(filePath(QStringLiteral("orders.csv")),
               {QStringLiteral("id"), QStringLiteral("title"), QStringLiteral("buyer"),
                QStringLiteral("country"), QStringLiteral("category"), QStringLiteral("quantity"),
                QStringLiteral("unitBudget"), QStringLiteral("currency"), QStringLiteral("targetDate"),
                QStringLiteral("customization"), QStringLiteral("complexity"), QStringLiteral("status"),
-               QStringLiteral("notes")}, rows);
+               QStringLiteral("notes"), QStringLiteral("owner"), QStringLiteral("source"),
+               QStringLiteral("sourceRecordId")}, rows);
 }
 
 void FileRepository::saveSuppliers(const std::vector<Supplier>& suppliers) const {
@@ -462,14 +471,14 @@ void FileRepository::saveSuppliers(const std::vector<Supplier>& suppliers) const
                         QString::number(item.minQuantity), QString::number(item.leadDays),
                         QString::number(item.onTimeRate, 'f', 4), QString::number(item.responseHours),
                         QString::number(item.baseUnitPriceUsd, 'f', 2), item.certification,
-                        item.verified ? QStringLiteral("1") : QStringLiteral("0")});
+                        item.verified ? QStringLiteral("1") : QStringLiteral("0"), item.source});
     }
     writeRows(filePath(QStringLiteral("suppliers.csv")),
               {QStringLiteral("id"), QStringLiteral("name"), QStringLiteral("country"),
                QStringLiteral("category"), QStringLiteral("minQuantity"), QStringLiteral("leadDays"),
                QStringLiteral("onTimeRate"), QStringLiteral("responseHours"),
                QStringLiteral("baseUnitPriceUsd"), QStringLiteral("certification"),
-               QStringLiteral("verified")}, rows);
+               QStringLiteral("verified"), QStringLiteral("source")}, rows);
 }
 
 void FileRepository::saveQuotes(const std::vector<Quotation>& quotes) const {
@@ -478,13 +487,13 @@ void FileRepository::saveQuotes(const std::vector<Quotation>& quotes) const {
         item.validate();
         rows.push_back({item.id, item.orderId, item.supplierId, QString::number(item.unitPrice, 'f', 2),
                         item.currency, QString::number(item.leadDays), QString::number(item.minQuantity),
-                        item.incoterm, item.validUntil.toString(Qt::ISODate), item.status});
+                        item.incoterm, item.validUntil.toString(Qt::ISODate), item.status, item.source});
     }
     writeRows(filePath(QStringLiteral("quotes.csv")),
               {QStringLiteral("id"), QStringLiteral("orderId"), QStringLiteral("supplierId"),
                QStringLiteral("unitPrice"), QStringLiteral("currency"), QStringLiteral("leadDays"),
                QStringLiteral("minQuantity"), QStringLiteral("incoterm"), QStringLiteral("validUntil"),
-               QStringLiteral("status")}, rows);
+               QStringLiteral("status"), QStringLiteral("source")}, rows);
 }
 
 void FileRepository::saveMilestones(const std::vector<Milestone>& milestones) const {
@@ -492,11 +501,12 @@ void FileRepository::saveMilestones(const std::vector<Milestone>& milestones) co
     for (const Milestone& item : milestones) {
         item.validate();
         rows.push_back({item.id, item.orderId, item.title, item.dueDate.toString(Qt::ISODate),
-                        item.status, item.owner});
+                        item.status, item.owner, item.source});
     }
     writeRows(filePath(QStringLiteral("milestones.csv")),
               {QStringLiteral("id"), QStringLiteral("orderId"), QStringLiteral("title"),
-               QStringLiteral("dueDate"), QStringLiteral("status"), QStringLiteral("owner")}, rows);
+               QStringLiteral("dueDate"), QStringLiteral("status"), QStringLiteral("owner"),
+               QStringLiteral("source")}, rows);
 }
 
 void FileRepository::saveTeamMembers(const std::vector<TeamMember>& members) const {
@@ -515,12 +525,12 @@ void FileRepository::saveExpertSessions(const std::vector<ExpertSession>& sessio
     std::vector<QStringList> rows;
     for (const ExpertSession& item : sessions) {
         item.validate();
-        rows.push_back({item.id, item.projectName, item.title, QString::number(item.expertDomain),
+        rows.push_back({item.id, item.projectId, item.projectName, item.title, QString::number(item.expertDomain),
                         item.createdAt.toString(Qt::ISODateWithMs),
                         item.updatedAt.toString(Qt::ISODateWithMs)});
     }
     writeRows(filePath(QStringLiteral("expert_sessions.csv")),
-              {QStringLiteral("id"), QStringLiteral("projectName"), QStringLiteral("title"),
+              {QStringLiteral("id"), QStringLiteral("projectId"), QStringLiteral("projectName"), QStringLiteral("title"),
                QStringLiteral("expertDomain"), QStringLiteral("createdAt"),
                QStringLiteral("updatedAt")}, rows);
 }

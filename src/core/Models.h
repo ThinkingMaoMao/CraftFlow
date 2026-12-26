@@ -59,6 +59,9 @@ struct RfqOrder {
     QString customization;
     int complexity = 1;
     QString status = QStringLiteral("待报价");
+    QString owner = QStringLiteral("待分配");
+    QString source = QStringLiteral("用户录入");
+    QString sourceRecordId;
     QString notes;
 
     void validate() const;
@@ -76,6 +79,7 @@ struct Supplier {
     double baseUnitPriceUsd = 0.0;
     QString certification;
     bool verified = false;
+    QString source = QStringLiteral("用户录入");
 
     void validate() const;
 };
@@ -91,6 +95,7 @@ struct Quotation {
     QString incoterm = QStringLiteral("FOB");
     QDate validUntil;
     QString status = QStringLiteral("已提交");
+    QString source = QStringLiteral("用户录入");
 
     double totalUsd(int orderQuantity) const;
     void validate() const;
@@ -103,6 +108,7 @@ struct Milestone {
     QDate dueDate;
     QString status = QStringLiteral("待开始");
     QString owner;
+    QString source = QStringLiteral("人工创建");
 
     void validate() const;
 };
@@ -119,6 +125,7 @@ struct TeamMember {
 
 struct ExpertSession {
     QString id;
+    QString projectId;
     QString projectName;
     QString title;
     int expertDomain = 0;

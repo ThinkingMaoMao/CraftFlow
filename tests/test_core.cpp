@@ -1,5 +1,6 @@
 #include "core/AiModels.h"
 #include "core/CraftFlowService.h"
+#include "core/DataImportService.h"
 #include "core/ExpertTeam.h"
 #include "infra/FileRepository.h"
 
@@ -7,6 +8,9 @@
 #include <QTemporaryDir>
 
 #include <iostream>
+#include <fstream>
+#include <filesystem>
+#include <algorithm>
 #include <memory>
 #include <stdexcept>
 
@@ -110,7 +114,7 @@ int main() {
         collaborator.specialty = QStringLiteral("演唱会周边选品与成本分析");
         service.addTeamMember(collaborator);
         const QString sessionId = service.addExpertSession(
-            QStringLiteral("测试巡演项目"), QStringLiteral("财务讨论"), 1);
+            orderId, QStringLiteral("测试巡演项目"), QStringLiteral("财务讨论"), 1);
         ExpertChatMessage userMessage;
         userMessage.sessionId = sessionId;
         userMessage.senderType = QStringLiteral("user");
@@ -128,8 +132,25 @@ int main() {
                "Quote was not persisted");
         expect(reloaded.milestones().size() == 1, "Milestone was not persisted");
         expect(reloaded.teamMembers().size() == 2, "Team members were not persisted");
-        expect(reloaded.expertSessions().size() == 2, "Expert sessions were not persisted");
+        expect(reloaded.expertSessions().size() == 1, "Expert sessions were not persisted");
         expect(reloaded.expertMessages().size() == 1, "Expert chat messages were not persisted");
+
+        const QString importPath = directory.filePath(QStringLiteral("alibaba_inquiry.csv"));
+        std::ofstream importFile(std::filesystem::path(importPath.toStdWString()));
+        importFile << "source_record_id,title,buyer,country,category,quantity,unitBudget,currency,targetDate,customization,complexity,owner,status,notes\n";
+        importFile << "ALI-DEMO-900,英国客户应援棒询盘,Demo Events,United Kingdom,应援棒,800,7.50,USD,2027-04-01,透明灯罩与蓝白灯光,3,王若枫,待报价,课程导入测试\n";
+        importFile.close();
+        const ImportResult importResult = DataImportService::importProjects(
+            importPath, QStringLiteral("阿里国际站导入"), reloaded);
+        if (importResult.importedRows != 1 || reloaded.orders().size() != 2) {
+            throw std::runtime_error(importResult.summary().toStdString());
+        }
+        const auto imported = std::find_if(reloaded.orders().cbegin(), reloaded.orders().cend(),
+                                           [](const RfqOrder& item) {
+                                               return item.sourceRecordId == QStringLiteral("ALI-DEMO-900");
+                                           });
+        expect(imported != reloaded.orders().cend() && imported->source == QStringLiteral("阿里国际站导入"),
+               "Imported project lost source provenance");
 
         ExpertTeamEngine engine;
         const QVector<ExpertOpinion> opinions = engine.consult(

@@ -21,6 +21,8 @@ class RankedBarsWidget;
 class RiskDonutWidget;
 class StatCard;
 class ExpertWorkspace;
+class TeamPage;
+class DataImportPage;
 
 class MainWindow final : public QMainWindow {
 public:
@@ -39,6 +41,10 @@ private:
     QButtonGroup* m_navigationGroup = nullptr;
     QLabel* m_storageLabel = nullptr;
     ExpertWorkspace* m_expertWorkspace = nullptr;
+    TeamPage* m_teamPage = nullptr;
+    DataImportPage* m_importPage = nullptr;
+    QComboBox* m_projectCombo = nullptr;
+    QString m_activeProjectId;
 
     QLineEdit* m_orderSearch = nullptr;
     QComboBox* m_orderStatusFilter = nullptr;
@@ -54,6 +60,8 @@ private:
     QTableWidget* m_quoteTable = nullptr;
     QLabel* m_quoteExplanation = nullptr;
     QTableWidget* m_milestoneTable = nullptr;
+    QTableWidget* m_deliveryTable = nullptr;
+    QLabel* m_deliverySummary = nullptr;
     QVector<QuoteAnalysis> m_quoteRows;
 
     StatCard* m_cardOrders = nullptr;
@@ -80,10 +88,12 @@ private:
     QWidget* buildOrdersPage();
     QWidget* buildSuppliersPage();
     QWidget* buildQuotesPage();
+    QWidget* buildDeliveryPage();
     QWidget* buildEvaluationPage();
 
     void navigate(int pageIndex);
     void refreshAll();
+    void refreshProjectContext();
     void refreshOrderSelectors();
     void refreshDashboard();
     void refreshOrders();
@@ -91,12 +101,14 @@ private:
     void refreshRecommendations();
     void refreshQuotes();
     void refreshMilestones();
+    void refreshDelivery();
     void refreshEvaluation();
 
     QString selectedSupplierOrderId() const;
     QString selectedQuoteOrderId() const;
     QString selectedQuoteId() const;
     QString selectedMilestoneId() const;
+    QString selectedDeliveryId() const;
 
     void createOrder();
     void editSelectedOrder();
@@ -112,6 +124,10 @@ private:
     void editSelectedMilestone();
     void completeSelectedMilestone();
     void deleteSelectedMilestone();
+    void createDeliveryTask();
+    void editSelectedDeliveryTask();
+    void completeSelectedDeliveryTask();
+    void deleteSelectedDeliveryTask();
 
     void runBuiltInEvaluation();
     void importEvaluationData();

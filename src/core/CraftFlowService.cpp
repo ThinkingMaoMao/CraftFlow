@@ -30,10 +30,11 @@ void CraftFlowService::load() {
     }
     m_expertSessions = m_repository.loadExpertSessions();
     m_expertMessages = m_repository.loadExpertMessages();
-    if (m_expertSessions.empty()) {
+    if (m_expertSessions.empty() && !m_orders.empty()) {
         ExpertSession session;
         session.id = QStringLiteral("SES-LOCAL-001");
-        session.projectName = QStringLiteral("默认项目");
+        session.projectId = m_orders.empty() ? QStringLiteral("RFQ-LOCAL") : m_orders.front().id;
+        session.projectName = m_orders.empty() ? QStringLiteral("默认项目") : m_orders.front().title;
         session.title = QStringLiteral("新对话");
         session.expertDomain = 0;
         session.createdAt = QDateTime::currentDateTime();
@@ -122,6 +123,10 @@ void CraftFlowService::validateData() const {
             throw ImportException(QStringLiteral("专家会话编号重复：%1").arg(session.id));
         }
         sessionIds.insert(session.id);
+        if (!orderIds.contains(session.projectId)) {
+            throw ImportException(QStringLiteral("专家会话 %1 引用了不存在的项目 %2。")
+                                      .arg(session.id, session.projectId));
+        }
         session.validate();
     }
     for (const ExpertChatMessage& message : m_expertMessages) {
@@ -413,17 +418,20 @@ void CraftFlowService::removeTeamMember(const QString& id) {
     m_repository.saveTeamMembers(m_teamMembers);
 }
 
-QString CraftFlowService::addExpertSession(const QString& projectName,
+QString CraftFlowService::addExpertSession(const QString& projectId,
+                                           const QString& projectName,
                                            const QString& title,
                                            int expertDomain) {
     ExpertSession session;
     session.id = newId(QStringLiteral("SES"));
+    session.projectId = projectId.trimmed();
     session.projectName = projectName.trimmed();
     session.title = title.trimmed();
     session.expertDomain = expertDomain;
     session.createdAt = QDateTime::currentDateTime();
     session.updatedAt = session.createdAt;
     session.validate();
+    requireOrder(session.projectId);
     m_expertSessions.push_back(session);
     m_repository.saveExpertSessions(m_expertSessions);
     return session.id;
@@ -454,7 +462,9 @@ void CraftFlowService::removeExpertSession(const QString& id) {
                                           [&id](const ExpertChatMessage& item) { return item.sessionId == id; }),
                            m_expertMessages.end());
     if (m_expertSessions.empty()) {
-        addExpertSession(QStringLiteral("默认项目"), QStringLiteral("新对话"), 0);
+        const QString projectId = m_orders.empty() ? QStringLiteral("RFQ-LOCAL") : m_orders.front().id;
+        const QString projectName = m_orders.empty() ? QStringLiteral("默认项目") : m_orders.front().title;
+        addExpertSession(projectId, projectName, QStringLiteral("新对话"), 0);
     }
     saveAll();
 }

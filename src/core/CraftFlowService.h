@@ -47,7 +47,8 @@ public:
     QString addTeamMember(TeamMember member);
     void updateTeamMember(TeamMember member);
     void removeTeamMember(const QString& id);
-    QString addExpertSession(const QString& projectName, const QString& title, int expertDomain);
+    QString addExpertSession(const QString& projectId, const QString& projectName,
+                             const QString& title, int expertDomain);
     void updateExpertSession(ExpertSession session);
     void removeExpertSession(const QString& id);
     QString addExpertMessage(ExpertChatMessage message);

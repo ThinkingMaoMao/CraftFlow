@@ -144,8 +144,12 @@ std::optional<TeamMember> runMemberDialog(QWidget* parent, const TeamMember* exi
 
 } // namespace
 
-ExpertWorkspace::ExpertWorkspace(CraftFlowService& service, QWidget* parent)
-    : QWidget(parent), m_service(service) {
+ExpertWorkspace::ExpertWorkspace(CraftFlowService& service,
+                                 std::function<void()> createProjectCallback,
+                                 QWidget* parent)
+    : QWidget(parent),
+      m_service(service),
+      m_createProjectCallback(std::move(createProjectCallback)) {
     setStyleSheet(pageStyle());
     buildInterface();
     reload();
@@ -196,11 +200,11 @@ void ExpertWorkspace::buildInterface() {
     leftLayout->addLayout(leftHeader);
 
     auto* createRow = new QHBoxLayout;
-    auto* newProject = new QPushButton(QStringLiteral("＋ 新建项目"));
-    newProject->setProperty("role", QStringLiteral("accent"));
+    m_newProjectButton = new QPushButton(QStringLiteral("＋ 新建项目"));
+    m_newProjectButton->setProperty("role", QStringLiteral("accent"));
     m_newConversationButton = new QPushButton(QStringLiteral("＋ 新建对话"));
     m_newConversationButton->setProperty("role", QStringLiteral("primary"));
-    createRow->addWidget(newProject);
+    createRow->addWidget(m_newProjectButton);
     createRow->addWidget(m_newConversationButton);
     leftLayout->addLayout(createRow);
     auto* createHint = new QLabel(QStringLiteral(
@@ -294,6 +298,10 @@ void ExpertWorkspace::buildInterface() {
         connect(button, &QPushButton::clicked, this, [this, question]() { askExperts(question); });
         quickRow->addWidget(button);
     }
+    auto* planButton = new QPushButton(QStringLiteral("为当前项目生成行动清单"));
+    planButton->setProperty("role", QStringLiteral("accent"));
+    connect(planButton, &QPushButton::clicked, this, [this]() { generateActionPlan(); });
+    quickRow->addWidget(planButton);
     quickRow->addStretch();
     rightLayout->addLayout(quickRow);
 
@@ -313,7 +321,7 @@ void ExpertWorkspace::buildInterface() {
     body->addWidget(right, 1);
     root->addLayout(body, 1);
 
-    connect(newProject, &QPushButton::clicked, this, [this]() { addProject(); });
+    connect(m_newProjectButton, &QPushButton::clicked, this, [this]() { addProject(); });
     connect(m_newConversationButton, &QPushButton::clicked, this, [this]() { addConversation(); });
     connect(rename, &QPushButton::clicked, this, [this]() { renameActiveSession(); });
     connect(remove, &QPushButton::clicked, this, [this]() { deleteActiveSession(); });
@@ -350,12 +358,36 @@ void ExpertWorkspace::reload() {
     m_teamButtonText->setText(QStringLiteral("协作团队 %1/10 · 点击管理成员").arg(count));
 }
 
+void ExpertWorkspace::setActiveProject(const QString& projectId) {
+    m_activeProjectId = projectId;
+    if (m_activeProjectId.isEmpty()) {
+        return;
+    }
+    const auto existing = std::find_if(m_service.expertSessions().cbegin(), m_service.expertSessions().cend(),
+                                       [this](const ExpertSession& session) {
+                                           return session.projectId == m_activeProjectId;
+                                       });
+    if (existing == m_service.expertSessions().cend()) {
+        try {
+            const RfqOrder& project = m_service.requireOrder(m_activeProjectId);
+            m_activeSessionId = m_service.addExpertSession(
+                project.id, project.title, QStringLiteral("新对话"), 0);
+        } catch (const std::exception&) {
+            m_activeSessionId.clear();
+        }
+    }
+    refreshSessions(m_activeSessionId);
+}
+
 void ExpertWorkspace::refreshSessions(const QString& preferredId) {
     const QSignalBlocker blocker(m_sessionTree);
     m_sessionTree->clear();
     QStringList projectOrder;
     QMap<QString, QVector<ExpertSession>> grouped;
     for (const ExpertSession& session : m_service.expertSessions()) {
+        if (session.projectId != m_activeProjectId) {
+            continue;
+        }
         if (!grouped.contains(session.projectName)) {
             projectOrder << session.projectName;
         }
@@ -503,24 +535,19 @@ void ExpertWorkspace::renderActiveSession() {
 }
 
 void ExpertWorkspace::addProject() {
-    bool accepted = false;
-    const QString project = QInputDialog::getText(
-        this, QStringLiteral("新建项目"), QStringLiteral("项目名称（例如：英国巡演应援棒项目）"),
-        QLineEdit::Normal, QString(), &accepted).trimmed();
-    if (!accepted || project.isEmpty()) {
-        return;
-    }
-    try {
-        const QString id = m_service.addExpertSession(project, QStringLiteral("新对话"), 0);
-        refreshSessions(id);
-    } catch (const std::exception& error) {
-        QMessageBox::critical(this, QStringLiteral("新建项目"), QString::fromUtf8(error.what()));
+    if (m_createProjectCallback) {
+        m_createProjectCallback();
     }
 }
 
 void ExpertWorkspace::addConversation() {
     try {
-        const QString project = selectedProjectName();
+        if (m_activeProjectId.isEmpty()) {
+            QMessageBox::information(this, QStringLiteral("新建对话"),
+                                     QStringLiteral("请先在“项目立项”中创建或选择一个出口项目。"));
+            return;
+        }
+        const RfqOrder& project = m_service.requireOrder(m_activeProjectId);
         bool accepted = false;
         const QString title = QInputDialog::getText(
             this, QStringLiteral("新建对话"), QStringLiteral("对话标题"),
@@ -528,7 +555,7 @@ void ExpertWorkspace::addConversation() {
         if (!accepted || title.isEmpty()) {
             return;
         }
-        const QString id = m_service.addExpertSession(project, title, 0);
+        const QString id = m_service.addExpertSession(project.id, project.title, title, 0);
         refreshSessions(id);
     } catch (const std::exception& error) {
         QMessageBox::critical(this, QStringLiteral("新建对话"), QString::fromUtf8(error.what()));
@@ -765,6 +792,90 @@ void ExpertWorkspace::askExperts(const QString& question) {
         m_questionEdit->setFocus();
     } catch (const std::exception& error) {
         QMessageBox::critical(this, QStringLiteral("专家会诊"), QString::fromUtf8(error.what()));
+    }
+}
+
+void ExpertWorkspace::generateActionPlan() {
+    if (m_activeProjectId.isEmpty()) {
+        QMessageBox::information(this, QStringLiteral("生成行动清单"),
+                                 QStringLiteral("请先创建或选择当前出口项目。"));
+        return;
+    }
+    try {
+        const RfqOrder& project = m_service.requireOrder(m_activeProjectId);
+        auto ownerForRole = [this, &project](const QString& roleKeyword) {
+            for (const TeamMember& member : m_service.teamMembers()) {
+                if (member.active && (member.role.contains(roleKeyword) ||
+                                      member.specialty.contains(roleKeyword))) {
+                    return member.name;
+                }
+            }
+            return project.owner;
+        };
+        struct TaskTemplate {
+            QString title;
+            QString ownerRole;
+            int dueOffset;
+        };
+        const QVector<TaskTemplate> templates = {
+            {QStringLiteral("【立项】确认产品规格、目标成本与客户预算"), QStringLiteral("财务"), 1},
+            {QStringLiteral("【采购】筛选至少三家候选供应商并发出 RFQ"), QStringLiteral("采购"), 3},
+            {QStringLiteral("【合规】核对认证、版权、商标和电池运输要求"), QStringLiteral("合规"), 4},
+            {QStringLiteral("【报价】收集报价并建立到岸成本比较"), QStringLiteral("财务"), 5},
+            {QStringLiteral("【交付】制定打样、生产、质检和运输计划"), QStringLiteral("交付"), 7}
+        };
+        QStringList created;
+        for (const TaskTemplate& task : templates) {
+            const bool exists = std::any_of(
+                m_service.milestones().cbegin(), m_service.milestones().cend(),
+                [&project, &task](const Milestone& item) {
+                    return item.orderId == project.id && item.title == task.title;
+                });
+            if (exists) {
+                continue;
+            }
+            Milestone milestone;
+            milestone.orderId = project.id;
+            milestone.title = task.title;
+            milestone.dueDate = std::min(project.targetDate,
+                                         QDate::currentDate().addDays(task.dueOffset));
+            milestone.status = QStringLiteral("待开始");
+            milestone.owner = ownerForRole(task.ownerRole);
+            milestone.source = QStringLiteral("AI 行动规划");
+            m_service.addMilestone(milestone);
+            created << QStringLiteral("%1（%2，%3）")
+                           .arg(milestone.title, milestone.owner,
+                                milestone.dueDate.toString(QStringLiteral("MM-dd")));
+        }
+        ExpertChatMessage userMessage;
+        userMessage.sessionId = m_activeSessionId;
+        userMessage.senderType = QStringLiteral("user");
+        userMessage.senderName = QStringLiteral("当前项目成员");
+        userMessage.badge = QStringLiteral("USER");
+        userMessage.content = QStringLiteral("请为当前项目生成行动清单");
+        userMessage.createdAt = QDateTime::currentDateTime();
+        if (m_activeSessionId.isEmpty()) {
+            m_activeSessionId = m_service.addExpertSession(
+                project.id, project.title, QStringLiteral("行动规划"), 0);
+        }
+        userMessage.sessionId = m_activeSessionId;
+        m_service.addExpertMessage(userMessage);
+        appendUserMessage(userMessage.content);
+        const QString result = created.isEmpty()
+            ? QStringLiteral("当前项目已经存在完整的基础行动清单，没有重复创建任务。")
+            : QStringLiteral("已为项目“%1”生成并保存 %2 项行动任务：\n• %3\n\n请到“交付与追踪”为这些任务更新状态和证据。")
+                  .arg(project.title).arg(created.size()).arg(created.join(QStringLiteral("\n• ")));
+        ExpertChatMessage coordinator;
+        coordinator.sessionId = m_activeSessionId;
+        coordinator.senderType = QStringLiteral("coordinator");
+        coordinator.senderName = QStringLiteral("项目协调员");
+        coordinator.badge = QStringLiteral("PMO");
+        coordinator.content = result;
+        coordinator.createdAt = QDateTime::currentDateTime();
+        m_service.addExpertMessage(coordinator);
+        appendExpertMessage(coordinator.senderName, coordinator.badge, QStringLiteral("任务规划"), result);
+    } catch (const std::exception& error) {
+        QMessageBox::critical(this, QStringLiteral("生成行动清单"), QString::fromUtf8(error.what()));
     }
 }
 
