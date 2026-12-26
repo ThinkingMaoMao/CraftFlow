@@ -1,0 +1,21 @@
+# CMake and compiler outputs
+/build/
+/out/
+/.vs/
+CMakeUserPresets.json
+*.user
+*.suo
+*.pdb
+*.ilk
+
+# Generated standalone package
+/dist/
+
+# Runtime user data and logs
+/data/runtime/
+*.log
+
+# Office temporary files
+~$*
+*.tmp
+
