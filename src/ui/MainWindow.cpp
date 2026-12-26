@@ -224,8 +224,9 @@ std::optional<RfqOrder> orderDialog(QWidget* parent, const RfqOrder* existing) {
     auto* country = new QLineEdit(existing ? existing->country : QStringLiteral("United States"));
     auto* category = new QComboBox;
     category->setEditable(true);
-    category->addItems({QStringLiteral("环保包装"), QStringLiteral("纸质包装"),
-                        QStringLiteral("纺织服饰"), QStringLiteral("生活用品"), QStringLiteral("其他定制")});
+    category->addItems({QStringLiteral("应援棒"), QStringLiteral("照片小卡"),
+                        QStringLiteral("派对用品"), QStringLiteral("应援礼盒"),
+                        QStringLiteral("徽章挂件"), QStringLiteral("其他周边")});
     if (existing) {
         category->setCurrentText(existing->category);
     }
@@ -311,9 +312,10 @@ std::optional<Supplier> supplierDialog(QWidget* parent, const Supplier* existing
     auto* country = new QLineEdit(existing ? existing->country : QStringLiteral("China"));
     auto* category = new QComboBox;
     category->setEditable(true);
-    category->addItems({QStringLiteral("环保包装"), QStringLiteral("纸质包装"),
-                        QStringLiteral("纺织服饰"), QStringLiteral("生活用品"), QStringLiteral("其他定制")});
-    category->setCurrentText(existing ? existing->category : QStringLiteral("环保包装"));
+    category->addItems({QStringLiteral("应援棒"), QStringLiteral("照片小卡"),
+                        QStringLiteral("派对用品"), QStringLiteral("应援礼盒"),
+                        QStringLiteral("徽章挂件"), QStringLiteral("其他周边")});
+    category->setCurrentText(existing ? existing->category : QStringLiteral("应援棒"));
     auto* minQty = new QSpinBox;
     minQty->setRange(1, 10000000);
     minQty->setValue(existing ? existing->minQuantity : 300);
@@ -380,7 +382,7 @@ std::optional<Supplier> supplierDialog(QWidget* parent, const Supplier* existing
 MainWindow::MainWindow(FileRepository repository, QWidget* parent)
     : QMainWindow(parent), m_service(std::move(repository)) {
     m_service.load();
-    setWindowTitle(QStringLiteral("CraftFlow — 跨境小批量定制订单协同"));
+    setWindowTitle(QStringLiteral("CraftFlow — 演唱会周边与派对用品跨境定制协同"));
     resize(1460, 900);
     setMinimumSize(1180, 760);
     buildInterface();
@@ -407,7 +409,7 @@ void MainWindow::buildMenus() {
     helpMenu->addAction(QStringLiteral("关于 CraftFlow"), this, [this]() {
         QMessageBox::about(this, QStringLiteral("关于 CraftFlow"),
             QStringLiteral("<h2>CraftFlow 0.1</h2>"
-                           "<p>面向跨境小批量定制业务的 AI 智能订单协同与交付系统。</p>"
+                           "<p>面向演唱会应援棒、照片小卡和派对用品跨境定制业务的 AI 订单协同与交付系统。</p>"
                            "<p>数据使用版本化 CSV 与 C++ 文件流持久化；风险模型完全离线运行。</p>"
                            "<p>课程项目 · 两人协作版</p>"));
     });
@@ -474,7 +476,7 @@ void MainWindow::buildInterface() {
     headingLayout->setSpacing(2);
     m_pageTitle = new QLabel(QStringLiteral("经营总览"));
     m_pageTitle->setObjectName(QStringLiteral("pageTitle"));
-    m_pageSubtitle = new QLabel(QStringLiteral("把询盘、供应商、报价和交付节点放在同一张协同视图中"));
+    m_pageSubtitle = new QLabel(QStringLiteral("把应援棒、小卡、派对用品的询盘、报价和交付节点放进同一张协同视图"));
     m_pageSubtitle->setObjectName(QStringLiteral("pageSubtitle"));
     headingLayout->addWidget(m_pageTitle);
     headingLayout->addWidget(m_pageSubtitle);
@@ -507,9 +509,9 @@ void MainWindow::navigate(int pageIndex) {
         QStringLiteral("报价与交付协同"), QStringLiteral("智能评测室")
     };
     static const QStringList subtitles = {
-        QStringLiteral("把询盘、供应商、报价和交付节点放在同一张协同视图中"),
-        QStringLiteral("创建和管理跨境小批量定制询盘"),
-        QStringLiteral("结合产能、起订量、交期与历史准时率发现合适的合作方"),
+        QStringLiteral("把应援棒、小卡、派对用品的询盘、报价和交付节点放进同一张协同视图"),
+        QStringLiteral("创建和管理应援棒、照片小卡、派对用品及应援礼盒外贸询盘"),
+        QStringLiteral("结合发光工艺、印刷能力、起订量、交期与历史准时率发现合适的合作方"),
         QStringLiteral("比较报价、解释风险并维护真实可操作的交付里程碑"),
         QStringLiteral("用带标签历史数据训练模型，并用独立测试集展示量化结果")
     };
@@ -527,7 +529,7 @@ QWidget* MainWindow::buildDashboardPage() {
 
     auto* cards = new QHBoxLayout;
     cards->setSpacing(14);
-    m_cardOrders = new StatCard(QStringLiteral("活跃询盘"));
+    m_cardOrders = new StatCard(QStringLiteral("活跃周边询盘"));
     m_cardQuotes = new StatCard(QStringLiteral("已提交报价"));
     m_cardRisk = new StatCard(QStringLiteral("高风险报价"));
     m_cardMilestones = new StatCard(QStringLiteral("待完成里程碑"));
@@ -1007,7 +1009,7 @@ void MainWindow::refreshDashboard() {
         m_service.milestones().cbegin(), m_service.milestones().cend(),
         [](const Milestone& item) { return item.status != QStringLiteral("已完成"); }));
     const int highRisk = m_service.highRiskQuoteCount();
-    m_cardOrders->setValue(QString::number(activeOrders), QStringLiteral("覆盖询盘到交付的完整周期"), QStringLiteral("blue"));
+    m_cardOrders->setValue(QString::number(activeOrders), QStringLiteral("覆盖应援棒、小卡与派对用品的完整周期"), QStringLiteral("blue"));
     m_cardQuotes->setValue(QString::number(m_service.quotes().size()), QStringLiteral("多币种统一折算为 USD"), QStringLiteral("purple"));
     m_cardRisk->setValue(QString::number(highRisk), QStringLiteral("按透明规则基线实时计算"), QStringLiteral("orange"));
     m_cardMilestones->setValue(QString::number(pendingMilestones), QStringLiteral("可在协同页直接维护"), QStringLiteral("green"));

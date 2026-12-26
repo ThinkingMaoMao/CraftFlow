@@ -2,7 +2,7 @@
 
 ## 内置数据
 
-`data/seed/orders.csv`、`suppliers.csv`、`quotes.csv`、`milestones.csv` 和 `risk_training.csv` 均为本项目为课程演示构造的固定样例，不来自 Alibaba、Accio Work 或任何真实客户。
+`data/seed/orders.csv`、`suppliers.csv`、`quotes.csv`、`milestones.csv` 和 `risk_training.csv` 均为本项目为课程演示构造的固定样例，不来自 Alibaba、Accio Work 或任何真实客户。业务样例覆盖演唱会应援棒、镭射照片小卡、荧光手环、主题派对套装和粉丝应援礼盒，不包含真实艺人肖像、商标或粉丝个人信息。
 
 `risk_training.csv` 包含 83 条教学记录，字段为：
 

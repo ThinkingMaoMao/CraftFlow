@@ -31,15 +31,15 @@ void expectThrows(Function function, const char* message) {
 
 RfqOrder sampleOrder() {
     RfqOrder order;
-    order.title = QStringLiteral("测试定制订单");
+    order.title = QStringLiteral("测试演唱会应援棒订单");
     order.buyer = QStringLiteral("Test Buyer");
     order.country = QStringLiteral("United Kingdom");
-    order.category = QStringLiteral("环保包装");
+    order.category = QStringLiteral("应援棒");
     order.quantity = 600;
     order.unitBudget = 4.0;
     order.currency = QStringLiteral("USD");
     order.targetDate = QDate::currentDate().addDays(30);
-    order.customization = QStringLiteral("双色印刷与环保材料");
+    order.customization = QStringLiteral("透明灯罩、双色灯光、私模手柄和定制挂绳");
     order.complexity = 3;
     return order;
 }
@@ -48,13 +48,13 @@ Supplier sampleSupplier() {
     Supplier supplier;
     supplier.name = QStringLiteral("Test Supplier");
     supplier.country = QStringLiteral("China");
-    supplier.category = QStringLiteral("环保包装");
+    supplier.category = QStringLiteral("应援棒");
     supplier.minQuantity = 300;
     supplier.leadDays = 18;
     supplier.onTimeRate = 0.96;
     supplier.responseHours = 6;
     supplier.baseUnitPriceUsd = 2.5;
-    supplier.certification = QStringLiteral("GOTS");
+    supplier.certification = QStringLiteral("CE;RoHS");
     supplier.verified = true;
     return supplier;
 }
